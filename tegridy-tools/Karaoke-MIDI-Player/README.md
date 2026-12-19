@@ -76,7 +76,7 @@ python -m unittest discover -s tests -v
 For the optional synthesis test, set `TEST_RENDER=1` before the command. In PowerShell, run `$env:TEST_RENDER="1"` first. The remaining tests need no SoundFont or external songs.
 
 ## Credits and assets
-- [OpenAI's Astra 6.3 AI Model](https://chatgpt.com/) for complete app and magnificent artwork.
+- [OpenAI's Astra 6.3 AI Model](https://chatgpt.com/) for complete app codebase and magnificent artwork presented here without any modifications.
 - [Peter Billam's MIDI.py](https://github.com/asigalov61/tegridy-tools/blob/main/tegridy-tools/MIDI.py), version 6.7, bundled unchanged from Tegridy Tools. The upstream repository license accompanies the module in LICENSE-Tegridy.txt.
 - [Arthur Ryzhak's midirenderer](https://github.com/ryzhakar/midirenderer), [Gradio](https://github.com/gradio-app/gradio), [Project Los Angeles SoundFonts](https://huggingface.co/datasets/projectlosangeles/soundfonts4u) and the [reference player](https://huggingface.co/spaces/projectlosangeles/midi-karaoke/blob/main/app.py).
 - Plus Jakarta Sans is bundled under the SIL Open Font License in assets/OFL.txt. The original Galaxy backdrop, vector mark and demo performance are included locally. The demo MIDI, matching timing JSON and pre-rendered MP3 live in assets. The user test songs and SoundFont binary are excluded.
