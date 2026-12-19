@@ -1090,6 +1090,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
     <li class="mono"><a href="#TMIDIX.DRUMS_SETS">DRUMS_SETS</a></li>
     <li class="mono"><a href="#TMIDIX.DRUM_SETS">DRUM_SETS</a></li>
     <li class="mono"><a href="#TMIDIX.Event2channelindex">Event2channelindex</a></li>
+    <li class="mono"><a href="#TMIDIX.GRID">GRID</a></li>
     <li class="mono"><a href="#TMIDIX.HAPPY_MAJOR">HAPPY_MAJOR</a></li>
     <li class="mono"><a href="#TMIDIX.INSTRUMENTS_CLASSES">INSTRUMENTS_CLASSES</a></li>
     <li class="mono"><a href="#TMIDIX.INSTRUMENTS_VELOCITIES_MAP">INSTRUMENTS_VELOCITIES_MAP</a></li>
@@ -1437,8 +1438,8 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
     <li class="mono"><a href="#TMIDIX.normalize_chord_durations">normalize_chord_durations</a></li>
     <li class="mono"><a href="#TMIDIX.normalize_chordified_score_durations">normalize_chordified_score_durations</a></li>
     <li class="mono"><a href="#TMIDIX.normalize_durations">normalize_durations</a></li>
+    <li class="mono"><a href="#TMIDIX.normalize_midi">normalize_midi</a></li>
     <li class="mono"><a href="#TMIDIX.normalize_velocities">normalize_velocities</a></li>
-    <li class="mono"><a href="#TMIDIX.normalzie_midi">normalzie_midi</a></li>
     <li class="mono"><a href="#TMIDIX.opus2midi">opus2midi</a></li>
     <li class="mono"><a href="#TMIDIX.opus2score">opus2score</a></li>
     <li class="mono"><a href="#TMIDIX.ordered_groups">ordered_groups</a></li>
@@ -1488,6 +1489,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
     <li class="mono"><a href="#TMIDIX.shift_to_smallest_integer_type">shift_to_smallest_integer_type</a></li>
     <li class="mono"><a href="#TMIDIX.smooth_escore_notes">smooth_escore_notes</a></li>
     <li class="mono"><a href="#TMIDIX.smooth_values">smooth_values</a></li>
+    <li class="mono"><a href="#TMIDIX.snap_score_to_grid">snap_score_to_grid</a></li>
     <li class="mono"><a href="#TMIDIX.solo_piano_escore_notes">solo_piano_escore_notes</a></li>
     <li class="mono"><a href="#TMIDIX.solo_piano_escore_notes_tokenized">solo_piano_escore_notes_tokenized</a></li>
     <li class="mono"><a href="#TMIDIX.sort_list_by_other">sort_list_by_other</a></li>
@@ -22866,8 +22868,6 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 
 <span class="c1">###################################################################################</span>
 
-<span class="kn">import</span> <span class="nn">numpy</span> <span class="k">as</span> <span class="nn">np</span>
-
 <span class="k">def</span> <span class="nf">sort_similar_sublists</span><span class="p">(</span>
     <span class="n">sequences</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
@@ -23185,10 +23185,335 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 
 <span class="c1">###################################################################################</span>
 
-<span class="k">def</span> <span class="nf">normalzie_midi</span><span class="p">(</span><span class="n">midi_file_path</span><span class="p">,</span>
+<span class="c1"># --------------------------------------------------------------------------- #</span>
+<span class="c1">#  Helpers</span>
+<span class="c1"># --------------------------------------------------------------------------- #</span>
+<span class="k">def</span> <span class="nf">_ioi_mode</span><span class="p">(</span><span class="n">onsets</span><span class="p">,</span> <span class="n">res_ms</span><span class="o">=</span><span class="mf">5.0</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Most common inter-onset interval (binned), ignoring &lt;40 ms gaps.&quot;&quot;&quot;</span>
+    <span class="n">us</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="n">onsets</span><span class="p">))</span>
+    <span class="n">iois</span> <span class="o">=</span> <span class="p">[</span><span class="n">us</span><span class="p">[</span><span class="n">i</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span> <span class="o">-</span> <span class="n">us</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">us</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="n">us</span><span class="p">[</span><span class="n">i</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span> <span class="o">-</span> <span class="n">us</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mf">1e-6</span><span class="p">]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">iois</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="n">bins</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">iois</span><span class="p">:</span>
+        <span class="n">b</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">d</span> <span class="o">/</span> <span class="n">res_ms</span><span class="p">))</span> <span class="o">*</span> <span class="n">res_ms</span>
+        <span class="k">if</span> <span class="n">b</span> <span class="o">&gt;=</span> <span class="mf">40.0</span><span class="p">:</span>
+            <span class="n">bins</span><span class="p">[</span><span class="n">b</span><span class="p">]</span> <span class="o">=</span> <span class="n">bins</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">bins</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="n">bins</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">bins</span><span class="o">.</span><span class="n">get</span><span class="p">)</span>
+
+
+<span class="k">def</span> <span class="nf">_detect_beat_period_ms</span><span class="p">(</span><span class="n">onsets</span><span class="p">,</span> <span class="n">res_ms</span><span class="o">=</span><span class="mf">5.0</span><span class="p">,</span> <span class="n">lo_bpm</span><span class="o">=</span><span class="mf">50.0</span><span class="p">,</span> <span class="n">hi_bpm</span><span class="o">=</span><span class="mf">210.0</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Estimate the quarter-note period (ms) from absolute note-onset times</span>
+<span class="sd">    using the autocorrelation of an onset impulse train. Peak is searched</span>
+<span class="sd">    inside the 70-180 BPM preferred range and parabolically refined.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">onsets</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mf">500.0</span>
+    <span class="n">t_max</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">onsets</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">t_max</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mf">500.0</span>
+
+    <span class="n">n</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">t_max</span> <span class="o">/</span> <span class="n">res_ms</span><span class="p">)</span> <span class="o">+</span> <span class="mi">2</span>
+    <span class="n">env</span> <span class="o">=</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">]</span> <span class="o">*</span> <span class="n">n</span>
+    <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">onsets</span><span class="p">:</span>
+        <span class="n">idx</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">t</span> <span class="o">/</span> <span class="n">res_ms</span><span class="p">))</span>
+        <span class="k">if</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="n">idx</span> <span class="o">&lt;</span> <span class="n">n</span><span class="p">:</span>
+            <span class="n">env</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span> <span class="o">+=</span> <span class="mf">1.0</span>
+
+    <span class="n">lag_min</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">((</span><span class="mf">60000.0</span> <span class="o">/</span> <span class="n">hi_bpm</span><span class="p">)</span> <span class="o">/</span> <span class="n">res_ms</span><span class="p">)))</span>
+    <span class="n">lag_max</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">lag_min</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">((</span><span class="mf">60000.0</span> <span class="o">/</span> <span class="n">lo_bpm</span><span class="p">)</span> <span class="o">/</span> <span class="n">res_ms</span><span class="p">)))</span>
+    <span class="n">acf</span> <span class="o">=</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">]</span> <span class="o">*</span> <span class="p">(</span><span class="n">lag_max</span> <span class="o">+</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">lag</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">lag_min</span><span class="p">,</span> <span class="n">lag_max</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+        <span class="n">s</span> <span class="o">=</span> <span class="mf">0.0</span>
+        <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n</span> <span class="o">-</span> <span class="n">lag</span><span class="p">):</span>
+            <span class="n">s</span> <span class="o">+=</span> <span class="n">env</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">*</span> <span class="n">env</span><span class="p">[</span><span class="n">i</span> <span class="o">+</span> <span class="n">lag</span><span class="p">]</span>
+        <span class="n">acf</span><span class="p">[</span><span class="n">lag</span><span class="p">]</span> <span class="o">=</span> <span class="n">s</span>
+
+    <span class="c1"># preferred tempo window: 70-180 BPM -&gt; 333-858 ms</span>
+    <span class="n">pref_lo</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">lag_min</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">((</span><span class="mf">60000.0</span> <span class="o">/</span> <span class="mf">180.0</span><span class="p">)</span> <span class="o">/</span> <span class="n">res_ms</span><span class="p">)))</span>
+    <span class="n">pref_hi</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">lag_max</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">((</span><span class="mf">60000.0</span> <span class="o">/</span> <span class="mf">70.0</span><span class="p">)</span> <span class="o">/</span> <span class="n">res_ms</span><span class="p">)))</span>
+    <span class="n">best_lag</span><span class="p">,</span> <span class="n">best_val</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">-</span><span class="mf">1.0</span>
+    <span class="k">for</span> <span class="n">lag</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">pref_lo</span><span class="p">,</span> <span class="n">pref_hi</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">acf</span><span class="p">[</span><span class="n">lag</span><span class="p">]</span> <span class="o">&gt;</span> <span class="n">best_val</span><span class="p">:</span>
+            <span class="n">best_val</span><span class="p">,</span> <span class="n">best_lag</span> <span class="o">=</span> <span class="n">acf</span><span class="p">[</span><span class="n">lag</span><span class="p">],</span> <span class="n">lag</span>
+    <span class="k">if</span> <span class="n">best_lag</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">best_val</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>                      <span class="c1"># fallback: global max</span>
+        <span class="k">for</span> <span class="n">lag</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">lag_min</span><span class="p">,</span> <span class="n">lag_max</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">acf</span><span class="p">[</span><span class="n">lag</span><span class="p">]</span> <span class="o">&gt;</span> <span class="n">best_val</span><span class="p">:</span>
+                <span class="n">best_val</span><span class="p">,</span> <span class="n">best_lag</span> <span class="o">=</span> <span class="n">acf</span><span class="p">[</span><span class="n">lag</span><span class="p">],</span> <span class="n">lag</span>
+    <span class="k">if</span> <span class="n">best_lag</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mf">500.0</span>
+
+    <span class="c1"># parabolic interpolation around the peak</span>
+    <span class="n">y0</span> <span class="o">=</span> <span class="n">acf</span><span class="p">[</span><span class="n">best_lag</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]</span> <span class="k">if</span> <span class="n">best_lag</span> <span class="o">-</span> <span class="mi">1</span> <span class="o">&gt;=</span> <span class="mi">0</span> <span class="k">else</span> <span class="n">acf</span><span class="p">[</span><span class="n">best_lag</span><span class="p">]</span>
+    <span class="n">y1</span> <span class="o">=</span> <span class="n">acf</span><span class="p">[</span><span class="n">best_lag</span><span class="p">]</span>
+    <span class="n">y2</span> <span class="o">=</span> <span class="n">acf</span><span class="p">[</span><span class="n">best_lag</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span> <span class="k">if</span> <span class="n">best_lag</span> <span class="o">+</span> <span class="mi">1</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">acf</span><span class="p">)</span> <span class="k">else</span> <span class="n">acf</span><span class="p">[</span><span class="n">best_lag</span><span class="p">]</span>
+    <span class="n">denom</span> <span class="o">=</span> <span class="p">(</span><span class="n">y0</span> <span class="o">-</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">y1</span> <span class="o">+</span> <span class="n">y2</span><span class="p">)</span>
+    <span class="n">offset</span> <span class="o">=</span> <span class="mf">0.0</span>
+    <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">denom</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mf">1e-12</span><span class="p">:</span>
+        <span class="n">offset</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="o">-</span><span class="mf">0.5</span><span class="p">,</span> <span class="nb">min</span><span class="p">(</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="p">(</span><span class="n">y0</span> <span class="o">-</span> <span class="n">y2</span><span class="p">)</span> <span class="o">/</span> <span class="n">denom</span><span class="p">))</span>
+    <span class="n">beat</span> <span class="o">=</span> <span class="p">(</span><span class="n">best_lag</span> <span class="o">+</span> <span class="n">offset</span><span class="p">)</span> <span class="o">*</span> <span class="n">res_ms</span>
+
+    <span class="c1"># light octave correction toward the preferred range</span>
+    <span class="k">while</span> <span class="n">beat</span> <span class="o">&lt;</span> <span class="mf">333.0</span><span class="p">:</span>
+        <span class="n">beat</span> <span class="o">*=</span> <span class="mf">2.0</span>
+    <span class="k">while</span> <span class="n">beat</span> <span class="o">&gt;</span> <span class="mf">858.0</span><span class="p">:</span>
+        <span class="n">beat</span> <span class="o">/=</span> <span class="mf">2.0</span>
+    <span class="k">return</span> <span class="n">beat</span>
+
+
+<span class="k">def</span> <span class="nf">_level_of</span><span class="p">(</span><span class="n">g</span><span class="p">,</span> <span class="n">spacings_asc</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Coarsest grid value v whose spacing divides g (within tol).&quot;&quot;&quot;</span>
+    <span class="k">for</span> <span class="n">v</span><span class="p">,</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">spacings_asc</span><span class="p">:</span>                       <span class="c1"># coarse (small v) first</span>
+        <span class="n">r</span> <span class="o">=</span> <span class="n">g</span> <span class="o">/</span> <span class="n">s</span>
+        <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">r</span> <span class="o">-</span> <span class="nb">round</span><span class="p">(</span><span class="n">r</span><span class="p">))</span> <span class="o">*</span> <span class="n">s</span> <span class="o">&lt;</span> <span class="mf">1e-3</span> <span class="o">+</span> <span class="mf">1e-3</span> <span class="o">*</span> <span class="n">s</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">v</span>
+    <span class="k">return</span> <span class="n">spacings_asc</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span>
+
+
+<span class="k">def</span> <span class="nf">_duration_level</span><span class="p">(</span><span class="n">dur</span><span class="p">,</span> <span class="n">spacings_asc</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Grid value v whose spacing makes the note last ~1-4 units.&quot;&quot;&quot;</span>
+    <span class="n">best_v</span><span class="p">,</span> <span class="n">best_err</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span>
+    <span class="k">for</span> <span class="n">v</span><span class="p">,</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">spacings_asc</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">s</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">continue</span>
+        <span class="n">units</span> <span class="o">=</span> <span class="n">dur</span> <span class="o">/</span> <span class="n">s</span>
+        <span class="n">k</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">min</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">units</span><span class="p">))))</span>
+        <span class="n">err</span> <span class="o">=</span> <span class="nb">abs</span><span class="p">(</span><span class="n">dur</span> <span class="o">-</span> <span class="n">k</span> <span class="o">*</span> <span class="n">s</span><span class="p">)</span> <span class="o">/</span> <span class="nb">max</span><span class="p">(</span><span class="n">dur</span><span class="p">,</span> <span class="n">s</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">best_err</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">err</span> <span class="o">&lt;</span> <span class="n">best_err</span><span class="p">:</span>
+            <span class="n">best_err</span><span class="p">,</span> <span class="n">best_v</span> <span class="o">=</span> <span class="n">err</span><span class="p">,</span> <span class="n">v</span>
+    <span class="k">return</span> <span class="n">best_v</span>
+
+
+<span class="k">def</span> <span class="nf">_level_distance</span><span class="p">(</span><span class="n">lv</span><span class="p">,</span> <span class="n">v_star</span><span class="p">,</span> <span class="n">spacings_asc</span><span class="p">):</span>
+    <span class="n">vs</span> <span class="o">=</span> <span class="p">[</span><span class="n">v</span> <span class="k">for</span> <span class="n">v</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">spacings_asc</span><span class="p">]</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">abs</span><span class="p">(</span><span class="n">vs</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="n">lv</span><span class="p">)</span> <span class="o">-</span> <span class="n">vs</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="n">v_star</span><span class="p">))</span>
+    <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+        <span class="k">return</span> <span class="mi">99</span>
+
+
+<span class="k">def</span> <span class="nf">_snap_one</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="n">finest</span><span class="p">,</span> <span class="n">spacings_asc</span><span class="p">,</span> <span class="n">back_window</span><span class="p">,</span> <span class="n">forward_bonus</span><span class="p">,</span>
+              <span class="n">duration_hint</span><span class="p">,</span> <span class="n">dur</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Forward-biased nearest-grid snap for a single (chord-reference) onset.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">finest</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">t</span>
+    <span class="n">k0</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">t</span> <span class="o">/</span> <span class="n">finest</span> <span class="o">+</span> <span class="mf">1e-9</span><span class="p">)</span>
+    <span class="n">g0</span> <span class="o">=</span> <span class="n">k0</span> <span class="o">*</span> <span class="n">finest</span>
+    <span class="n">g1</span> <span class="o">=</span> <span class="p">(</span><span class="n">k0</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="n">finest</span>
+    <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">t</span> <span class="o">-</span> <span class="n">g0</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">1e-6</span><span class="p">:</span>                           <span class="c1"># already on grid</span>
+        <span class="k">return</span> <span class="n">g0</span>
+
+    <span class="n">d_bwd</span> <span class="o">=</span> <span class="n">t</span> <span class="o">-</span> <span class="n">g0</span>                                   <span class="c1"># &gt; 0</span>
+    <span class="n">d_fwd</span> <span class="o">=</span> <span class="n">g1</span> <span class="o">-</span> <span class="n">t</span>                                   <span class="c1"># &gt; 0</span>
+
+    <span class="n">v_star</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">duration_hint</span> <span class="ow">and</span> <span class="n">dur</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">dur</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="n">v_star</span> <span class="o">=</span> <span class="n">_duration_level</span><span class="p">(</span><span class="n">dur</span><span class="p">,</span> <span class="n">spacings_asc</span><span class="p">)</span>
+
+    <span class="n">best</span><span class="p">,</span> <span class="n">best_score</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span>
+    <span class="k">for</span> <span class="n">g</span><span class="p">,</span> <span class="n">d</span><span class="p">,</span> <span class="n">tag</span> <span class="ow">in</span> <span class="p">((</span><span class="n">g0</span><span class="p">,</span> <span class="n">d_bwd</span><span class="p">,</span> <span class="s1">&#39;back&#39;</span><span class="p">),</span> <span class="p">(</span><span class="n">g1</span><span class="p">,</span> <span class="n">d_fwd</span><span class="p">,</span> <span class="s1">&#39;fwd&#39;</span><span class="p">)):</span>
+        <span class="k">if</span> <span class="n">tag</span> <span class="o">==</span> <span class="s1">&#39;back&#39;</span> <span class="ow">and</span> <span class="n">d</span> <span class="o">&gt;</span> <span class="n">back_window</span><span class="p">:</span>        <span class="c1"># backward only when mild</span>
+            <span class="k">continue</span>
+        <span class="n">score</span> <span class="o">=</span> <span class="o">-</span><span class="n">d</span>
+        <span class="k">if</span> <span class="n">tag</span> <span class="o">==</span> <span class="s1">&#39;fwd&#39;</span><span class="p">:</span>
+            <span class="n">score</span> <span class="o">+=</span> <span class="n">forward_bonus</span> <span class="o">*</span> <span class="n">finest</span>          <span class="c1"># forward preferred on ties</span>
+        <span class="k">if</span> <span class="n">v_star</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">lv</span> <span class="o">=</span> <span class="n">_level_of</span><span class="p">(</span><span class="n">g</span><span class="p">,</span> <span class="n">spacings_asc</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">lv</span> <span class="o">==</span> <span class="n">v_star</span><span class="p">:</span>
+                <span class="n">score</span> <span class="o">+=</span> <span class="mf">0.30</span> <span class="o">*</span> <span class="n">finest</span>
+            <span class="k">elif</span> <span class="n">_level_distance</span><span class="p">(</span><span class="n">lv</span><span class="p">,</span> <span class="n">v_star</span><span class="p">,</span> <span class="n">spacings_asc</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="n">score</span> <span class="o">+=</span> <span class="mf">0.10</span> <span class="o">*</span> <span class="n">finest</span>
+        <span class="k">if</span> <span class="n">best_score</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">score</span> <span class="o">&gt;</span> <span class="n">best_score</span> <span class="o">+</span> <span class="mf">1e-9</span><span class="p">:</span>
+            <span class="n">best_score</span><span class="p">,</span> <span class="n">best</span> <span class="o">=</span> <span class="n">score</span><span class="p">,</span> <span class="n">g</span>
+
+    <span class="k">if</span> <span class="n">best</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>                                 <span class="c1"># fallback (shouldn&#39;t happen)</span>
+        <span class="n">best</span> <span class="o">=</span> <span class="n">g0</span> <span class="k">if</span> <span class="n">d_bwd</span> <span class="o">&lt;=</span> <span class="n">d_fwd</span> <span class="k">else</span> <span class="n">g1</span>
+    <span class="k">return</span> <span class="n">best</span>
+
+
+<span class="c1"># --------------------------------------------------------------------------- #</span>
+<span class="c1">#  Grid</span>
+<span class="c1"># --------------------------------------------------------------------------- #</span>
+
+
+<span class="n">GRID</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span>
+        <span class="mi">8</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span>
+        <span class="mi">10</span><span class="p">,</span> <span class="mi">12</span><span class="p">,</span> <span class="mi">14</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">18</span><span class="p">,</span>
+        <span class="mi">20</span><span class="p">,</span> <span class="mi">22</span><span class="p">,</span> <span class="mi">24</span><span class="p">,</span> <span class="mi">28</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span>
+        <span class="mi">48</span><span class="p">,</span> <span class="mi">64</span>
+       <span class="p">]</span>
+
+<span class="c1"># --------------------------------------------------------------------------- #</span>
+<span class="c1">#  Main function</span>
+<span class="c1"># --------------------------------------------------------------------------- #</span>
+<span class="k">def</span> <span class="nf">snap_score_to_grid</span><span class="p">(</span>
+    <span class="n">score</span><span class="p">,</span>
+    <span class="n">grid_values</span><span class="o">=</span><span class="n">GRID</span><span class="p">,</span>
+    <span class="n">beat_ms</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">tempo_bpm</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">chord_tol_ms</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">back_factor</span><span class="o">=</span><span class="mf">0.40</span><span class="p">,</span>
+    <span class="n">max_backward_ms</span><span class="o">=</span><span class="mf">45.0</span><span class="p">,</span>
+    <span class="n">forward_bonus</span><span class="o">=</span><span class="mf">0.10</span><span class="p">,</span>
+    <span class="n">duration_hint</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">preserve_order</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">resort</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Snap MIDI.py note onsets (millisecond, single flat track) to a musical grid.</span>
+<span class="sd">    score         flat list of MIDI.py events in ms absolute time</span>
+<span class="sd">                  (midi2ms_score output, ticks removed). Note events:</span>
+<span class="sd">                  [&#39;note&#39;, start_ms, dur_ms, channel, note, velocity, extra]</span>
+<span class="sd">                  The 7th element (index 6) is a no-op and is passed through.</span>
+<span class="sd">                  Non-note events are preserved unchanged.</span>
+<span class="sd">    grid_values   note-value denominators, e.g. [1,2,4,8,16,32]</span>
+<span class="sd">                  (1=whole, 2=half, 4=quarter, 8=eighth, 16=sixteenth,</span>
+<span class="sd">                   32=thirty-second). Spacing for value v = (4*beat_ms)/v.</span>
+<span class="sd">    beat_ms       quarter-note period in ms (auto-detected if None).</span>
+<span class="sd">    tempo_bpm     overrides beat_ms  (beat_ms = 60000/tempo_bpm).</span>
+<span class="sd">    chord_tol_ms  max onset spread to group asynchronous chord notes</span>
+<span class="sd">                  (default min(45.0, finest*0.5)).</span>
+<span class="sd">    back_factor   backward snaps allowed only within back_factor*finest</span>
+<span class="sd">                  of a grid line (default 0.40).</span>
+<span class="sd">    max_backward_ms  absolute cap on any backward shift (default 45.0).</span>
+<span class="sd">    forward_bonus    fraction of finest added to forward candidate score</span>
+<span class="sd">                  so forward wins near-ties (default 0.10).</span>
+<span class="sd">    duration_hint    use note durations to bias toward the correct grid level.</span>
+<span class="sd">    preserve_order   enforce non-decreasing snapped onsets.</span>
+<span class="sd">    resort           re-sort output events by time.</span>
+<span class="sd">    verbose          print detected tempo + statistics.</span>
+<span class="sd">    Returns: new score (same structure), onsets snapped, durations + 7th</span>
+<span class="sd">             element preserved.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">score</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">[]</span>
+
+    <span class="c1"># tolerate a leading ticks integer, just in case it wasn&#39;t stripped</span>
+    <span class="n">leading_ticks</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">events</span> <span class="o">=</span> <span class="n">score</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">events</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">events</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="nb">int</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">events</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="nb">bool</span><span class="p">):</span>
+        <span class="n">leading_ticks</span> <span class="o">=</span> <span class="n">events</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="n">events</span> <span class="o">=</span> <span class="n">events</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span>
+
+    <span class="c1"># collect note events</span>
+    <span class="n">note_idxs</span> <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">e</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">events</span><span class="p">)</span>
+                 <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="nb">list</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">e</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="mi">6</span> <span class="ow">and</span> <span class="n">e</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="s1">&#39;note&#39;</span><span class="p">]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">note_idxs</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">score</span><span class="p">)</span>
+
+    <span class="n">notes</span> <span class="o">=</span> <span class="p">[</span><span class="n">events</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">note_idxs</span><span class="p">]</span>
+    <span class="n">onsets</span> <span class="o">=</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">n</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">notes</span><span class="p">]</span>
+    <span class="n">durs</span> <span class="o">=</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">n</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">n</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">2</span> <span class="k">else</span> <span class="mf">0.0</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">notes</span><span class="p">]</span>
+
+    <span class="c1"># ---- 1. beat period -------------------------------------------------- #</span>
+    <span class="k">if</span> <span class="n">tempo_bpm</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">beat</span> <span class="o">=</span> <span class="mf">60000.0</span> <span class="o">/</span> <span class="nb">float</span><span class="p">(</span><span class="n">tempo_bpm</span><span class="p">)</span>
+    <span class="k">elif</span> <span class="n">beat_ms</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">beat</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">beat_ms</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">beat</span> <span class="o">=</span> <span class="n">_detect_beat_period_ms</span><span class="p">(</span><span class="n">onsets</span><span class="p">)</span>
+
+    <span class="c1"># ---- 2. grid --------------------------------------------------------- #</span>
+    <span class="n">gvs</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">grid_values</span> <span class="k">if</span> <span class="nb">int</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">))</span>
+    <span class="n">whole</span> <span class="o">=</span> <span class="mf">4.0</span> <span class="o">*</span> <span class="n">beat</span>
+    <span class="n">spacings_asc</span> <span class="o">=</span> <span class="p">[(</span><span class="n">v</span><span class="p">,</span> <span class="n">whole</span> <span class="o">/</span> <span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">gvs</span><span class="p">]</span>            <span class="c1"># coarse (small v) first</span>
+    <span class="n">spacings_by_v</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">spacings_asc</span><span class="p">)</span>
+    <span class="n">finest</span> <span class="o">=</span> <span class="n">spacings_by_v</span><span class="p">[</span><span class="n">gvs</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]]</span>
+    <span class="k">if</span> <span class="n">finest</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="n">finest</span> <span class="o">=</span> <span class="n">beat</span>
+
+    <span class="k">if</span> <span class="n">chord_tol_ms</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">chord_tol_ms</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="mf">45.0</span><span class="p">,</span> <span class="n">finest</span> <span class="o">*</span> <span class="mf">0.5</span><span class="p">)</span>
+    <span class="n">back_window</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">max_backward_ms</span><span class="p">,</span> <span class="n">finest</span> <span class="o">*</span> <span class="n">back_factor</span><span class="p">)</span>
+
+    <span class="c1"># ---- 3. chord grouping (async onsets -&gt; one reference) --------------- #</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">notes</span><span class="p">)),</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">k</span><span class="p">:</span> <span class="p">(</span><span class="n">onsets</span><span class="p">[</span><span class="n">k</span><span class="p">],</span> <span class="n">k</span><span class="p">))</span>
+    <span class="n">groups</span><span class="p">,</span> <span class="n">cur</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[</span><span class="n">order</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span>
+    <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">order</span><span class="p">[</span><span class="mi">1</span><span class="p">:]:</span>
+        <span class="k">if</span> <span class="n">onsets</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">-</span> <span class="n">onsets</span><span class="p">[</span><span class="n">cur</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span> <span class="o">&lt;=</span> <span class="n">chord_tol_ms</span><span class="p">:</span>
+            <span class="n">cur</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">k</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">groups</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">cur</span><span class="p">);</span> <span class="n">cur</span> <span class="o">=</span> <span class="p">[</span><span class="n">k</span><span class="p">]</span>
+    <span class="n">groups</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">cur</span><span class="p">)</span>
+
+    <span class="n">group_ref</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">groups</span><span class="p">:</span>
+        <span class="n">gs</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">onsets</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">g</span><span class="p">)</span>
+        <span class="n">group_ref</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">gs</span><span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="n">gs</span><span class="p">)</span> <span class="o">//</span> <span class="mi">2</span><span class="p">])</span>                 <span class="c1"># median, robust</span>
+
+    <span class="c1"># ---- 4. snap each group reference ------------------------------------ #</span>
+    <span class="n">snapped</span> <span class="o">=</span> <span class="p">[</span><span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">notes</span><span class="p">)</span>
+    <span class="n">prev_snapped</span> <span class="o">=</span> <span class="o">-</span><span class="nb">float</span><span class="p">(</span><span class="s1">&#39;inf&#39;</span><span class="p">)</span>
+    <span class="n">n_back</span> <span class="o">=</span> <span class="n">n_fwd</span> <span class="o">=</span> <span class="n">n_exact</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">gi</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">groups</span><span class="p">):</span>
+        <span class="n">t</span> <span class="o">=</span> <span class="n">group_ref</span><span class="p">[</span><span class="n">gi</span><span class="p">]</span>
+        <span class="c1"># duration hint = longest note in the chord (defines its rhythmic level)</span>
+        <span class="n">gdur</span> <span class="o">=</span> <span class="nb">max</span><span class="p">((</span><span class="n">durs</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">g</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+        <span class="n">st</span> <span class="o">=</span> <span class="n">_snap_one</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="n">finest</span><span class="p">,</span> <span class="n">spacings_asc</span><span class="p">,</span> <span class="n">back_window</span><span class="p">,</span>
+                       <span class="n">forward_bonus</span><span class="p">,</span> <span class="n">duration_hint</span><span class="p">,</span> <span class="n">dur</span><span class="o">=</span><span class="n">gdur</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">preserve_order</span> <span class="ow">and</span> <span class="n">st</span> <span class="o">&lt;</span> <span class="n">prev_snapped</span><span class="p">:</span>
+            <span class="n">st</span> <span class="o">=</span> <span class="n">prev_snapped</span>                              <span class="c1"># never slip backwards</span>
+        <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">st</span> <span class="o">-</span> <span class="n">t</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">1e-6</span><span class="p">:</span>
+            <span class="n">n_exact</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="k">elif</span> <span class="n">st</span> <span class="o">&lt;</span> <span class="n">t</span><span class="p">:</span>
+            <span class="n">n_back</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">n_fwd</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="n">group_ref</span><span class="p">[</span><span class="n">gi</span><span class="p">]</span> <span class="o">=</span> <span class="n">st</span>
+        <span class="n">prev_snapped</span> <span class="o">=</span> <span class="n">st</span>
+        <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">g</span><span class="p">:</span>
+            <span class="n">snapped</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">st</span>
+
+    <span class="c1"># ---- 5. rebuild events ---------------------------------------------- #</span>
+    <span class="n">new_events</span> <span class="o">=</span> <span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="n">e</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="nb">list</span><span class="p">)</span> <span class="k">else</span> <span class="n">e</span> <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">events</span><span class="p">]</span>
+    <span class="k">for</span> <span class="n">pos</span><span class="p">,</span> <span class="n">nk</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">note_idxs</span><span class="p">):</span>
+        <span class="n">new_events</span><span class="p">[</span><span class="n">nk</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">snapped</span><span class="p">[</span><span class="n">pos</span><span class="p">]))</span>       <span class="c1"># onset only</span>
+        <span class="c1"># duration (idx 2), channel/note/velocity, and the 7th element (idx 6)</span>
+        <span class="c1"># are left untouched.</span>
+
+    <span class="k">if</span> <span class="n">resort</span><span class="p">:</span>
+        <span class="k">def</span> <span class="nf">time_key</span><span class="p">(</span><span class="n">e</span><span class="p">):</span>
+            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="nb">list</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">e</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="mi">2</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">e</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+            <span class="k">return</span> <span class="mi">0</span>
+        <span class="n">indexed</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="nb">enumerate</span><span class="p">(</span><span class="n">new_events</span><span class="p">))</span>
+        <span class="n">indexed</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="p">(</span><span class="n">time_key</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="mi">1</span><span class="p">]),</span> <span class="n">p</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>
+        <span class="n">new_events</span> <span class="o">=</span> <span class="p">[</span><span class="n">e</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">indexed</span><span class="p">]</span>
+
+    <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;[snap_score_to_grid] beat=</span><span class="si">{</span><span class="n">beat</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> ms &quot;</span>
+              <span class="sa">f</span><span class="s2">&quot;(</span><span class="si">{</span><span class="mf">60000.0</span><span class="o">/</span><span class="n">beat</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> BPM), finest grid=</span><span class="si">{</span><span class="n">finest</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> ms, &quot;</span>
+              <span class="sa">f</span><span class="s2">&quot;chord_tol=</span><span class="si">{</span><span class="n">chord_tol_ms</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> ms, back_window=</span><span class="si">{</span><span class="n">back_window</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> ms&quot;</span><span class="p">)</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;[snap_score_to_grid] snaps: exact=</span><span class="si">{</span><span class="n">n_exact</span><span class="si">}</span><span class="s2">, &quot;</span>
+              <span class="sa">f</span><span class="s2">&quot;forward=</span><span class="si">{</span><span class="n">n_fwd</span><span class="si">}</span><span class="s2">, backward=</span><span class="si">{</span><span class="n">n_back</span><span class="si">}</span><span class="s2">, groups=</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">groups</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">leading_ticks</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">leading_ticks</span><span class="p">]</span> <span class="o">+</span> <span class="n">new_events</span>
+    <span class="k">return</span> <span class="n">new_events</span>
+
+<span class="c1">###################################################################################</span>
+
+<span class="k">def</span> <span class="nf">normalize_midi</span><span class="p">(</span><span class="n">midi_file_path</span><span class="p">,</span>
+                   <span class="n">soft_quantize</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+                   <span class="n">norm_durations</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                   <span class="n">norm_velocities</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                   <span class="n">recalculate_timings</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+                   <span class="n">score_start_time</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+                   <span class="n">remove_duplicate_pitches</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                   <span class="n">fix_bad_chords</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                   <span class="n">fix_durations</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                   <span class="n">remove_bad_durs</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+                   <span class="n">humanize_velocities</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
                    <span class="n">timings_divider</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+                   <span class="n">timings_clip_value</span><span class="o">=</span><span class="mi">4000</span><span class="p">,</span>
                    <span class="n">max_allowed_dur</span><span class="o">=</span><span class="mi">4000</span><span class="p">,</span>
                    <span class="n">min_notes_gap</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+                   <span class="n">min_notes_dur</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
                    <span class="n">velocities_divider</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
                    <span class="n">output_signature</span><span class="o">=</span><span class="s1">&#39;MIDI Normalizer&#39;</span><span class="p">,</span>
                    <span class="n">output_file_name</span><span class="o">=</span><span class="s1">&#39;MIDI-Normalizer-Composition&#39;</span><span class="p">,</span>
@@ -23204,62 +23529,88 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
         <span class="n">raw_score</span><span class="p">,</span> <span class="n">return_enhanced_score_notes</span><span class="o">=</span><span class="kc">True</span>
     <span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
 
-    <span class="n">escore</span> <span class="o">=</span> <span class="n">normalize_durations</span><span class="p">(</span><span class="n">escore</span><span class="p">,</span>
-                                 <span class="n">timings_divider</span><span class="o">=</span><span class="n">timings_divider</span><span class="o">*</span><span class="mi">2</span>
-                                <span class="p">)</span>
+    <span class="k">if</span> <span class="n">soft_quantize</span><span class="p">:</span>
+        <span class="n">escore</span> <span class="o">=</span> <span class="n">quantize_escore_notes</span><span class="p">(</span><span class="n">escore</span><span class="p">,</span>
+                                       <span class="n">min_notes_gap</span><span class="o">=</span><span class="n">min_notes_gap</span><span class="p">,</span>
+                                       <span class="n">timings_clip_value</span><span class="o">=</span><span class="n">timings_clip_value</span>                                             
+                                      <span class="p">)</span>
 
-    <span class="n">escore</span> <span class="o">=</span> <span class="n">normalize_velocities</span><span class="p">(</span><span class="n">escore</span><span class="p">,</span>
-                                  <span class="n">timings_divider</span><span class="o">=</span><span class="n">timings_divider</span><span class="o">*</span><span class="mi">2</span><span class="p">,</span>
-                                  <span class="n">velocities_divider</span><span class="o">=</span><span class="n">velocities_divider</span>       
-                                 <span class="p">)</span>
+    <span class="k">if</span> <span class="n">norm_durations</span><span class="p">:</span>
+        <span class="n">escore</span> <span class="o">=</span> <span class="n">normalize_durations</span><span class="p">(</span><span class="n">escore</span><span class="p">,</span>
+                                     <span class="n">timings_divider</span><span class="o">=</span><span class="n">timings_divider</span><span class="o">*</span><span class="mi">2</span>
+                                    <span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">norm_velocities</span><span class="p">:</span>
+        <span class="n">escore</span> <span class="o">=</span> <span class="n">normalize_velocities</span><span class="p">(</span><span class="n">escore</span><span class="p">,</span>
+                                      <span class="n">timings_divider</span><span class="o">=</span><span class="n">timings_divider</span><span class="o">*</span><span class="mi">2</span><span class="p">,</span>
+                                      <span class="n">velocities_divider</span><span class="o">=</span><span class="n">velocities_divider</span>       
+                                     <span class="p">)</span>
 
     <span class="n">escore_notes</span> <span class="o">=</span> <span class="n">augment_enhanced_score_notes</span><span class="p">(</span><span class="n">escore</span><span class="p">,</span>
-                                                       <span class="n">timings_divider</span><span class="o">=</span><span class="n">timings_divider</span><span class="p">,</span>
-                                                       <span class="n">sort_drums_last</span><span class="o">=</span><span class="kc">True</span>
-                                                      <span class="p">)</span>
+                                                <span class="n">timings_divider</span><span class="o">=</span><span class="n">timings_divider</span><span class="p">,</span>
+                                                <span class="n">sort_drums_last</span><span class="o">=</span><span class="kc">True</span>
+                                               <span class="p">)</span>
 
-    <span class="n">escore_notes</span> <span class="o">=</span> <span class="n">remove_duplicate_pitches_from_escore_notes</span><span class="p">(</span><span class="n">escore_notes</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">recalculate_timings</span><span class="p">:</span>
+        <span class="n">escore_notes</span> <span class="o">=</span> <span class="n">recalculate_score_timings</span><span class="p">(</span><span class="n">escore_notes</span><span class="p">,</span> <span class="n">start_time</span><span class="o">=</span><span class="n">score_start_time</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">remove_duplicate_pitches</span><span class="p">:</span>
+        <span class="n">escore_notes</span> <span class="o">=</span> <span class="n">remove_duplicate_pitches_from_escore_notes</span><span class="p">(</span><span class="n">escore_notes</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">fix_durations</span><span class="p">:</span>
+        <span class="n">escore_notes</span> <span class="o">=</span> <span class="n">fix_escore_notes_durations</span><span class="p">(</span><span class="n">escore_notes</span><span class="p">,</span>
+                                                  <span class="n">remove_notes_with_bad_durs</span><span class="o">=</span><span class="n">remove_bad_durs</span><span class="p">,</span>
+                                                  <span class="n">max_allowed_dur</span><span class="o">=</span><span class="n">max_allowed_dur</span><span class="p">,</span>
+                                                  <span class="n">min_notes_gap</span><span class="o">=</span><span class="n">min_notes_gap</span><span class="p">,</span>
+                                                  <span class="n">min_notes_dur</span><span class="o">=</span><span class="n">min_notes_dur</span>
+                                                 <span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">fix_bad_chords</span><span class="p">:</span>
+        <span class="n">cscore</span> <span class="o">=</span> <span class="n">chordify_score</span><span class="p">([</span><span class="mi">1000</span><span class="p">,</span> <span class="n">escore_notes</span><span class="p">])</span>
     
-    <span class="n">escore_notes</span> <span class="o">=</span> <span class="n">fix_escore_notes_durations</span><span class="p">(</span><span class="n">escore_notes</span><span class="p">,</span>
-                                                     <span class="n">max_allowed_dur</span><span class="o">=</span><span class="n">max_allowed_dur</span><span class="p">,</span>
-                                                     <span class="n">min_notes_gap</span><span class="o">=</span><span class="n">min_notes_gap</span>
-                                                    <span class="p">)</span>
-       
-    <span class="n">cscore</span> <span class="o">=</span> <span class="n">chordify_score</span><span class="p">([</span><span class="mi">1000</span><span class="p">,</span> <span class="n">escore_notes</span><span class="p">])</span>
-
-    <span class="n">fixed_score</span> <span class="o">=</span> <span class="p">[]</span>
-
-    <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cscore</span><span class="p">:</span>
-        <span class="n">c</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="o">-</span><span class="n">x</span><span class="p">[</span><span class="mi">4</span><span class="p">])</span>
-
-        <span class="n">tones_chord</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">([</span><span class="n">p</span><span class="p">[</span><span class="mi">4</span><span class="p">]</span> <span class="o">%</span> <span class="mi">12</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">c</span> <span class="k">if</span> <span class="n">p</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">9</span><span class="p">]))</span>
-
-        <span class="k">if</span> <span class="n">tones_chord</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">tones_chord</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ALL_CHORDS_SORTED</span><span class="p">:</span>
-                <span class="n">tones_chord</span> <span class="o">=</span> <span class="n">check_and_fix_tones_chord</span><span class="p">(</span><span class="n">tones_chord</span><span class="p">,</span> <span class="n">use_full_chords</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-
-            <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">c</span><span class="p">:</span>
-                <span class="k">if</span> <span class="n">e</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">9</span><span class="p">:</span>
-                    <span class="k">if</span> <span class="n">e</span><span class="p">[</span><span class="mi">4</span><span class="p">]</span> <span class="o">%</span> <span class="mi">12</span> <span class="ow">in</span> <span class="n">tones_chord</span><span class="p">:</span>
+        <span class="n">fixed_score</span> <span class="o">=</span> <span class="p">[]</span>
+    
+        <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cscore</span><span class="p">:</span>
+            <span class="n">c</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="o">-</span><span class="n">x</span><span class="p">[</span><span class="mi">4</span><span class="p">])</span>
+    
+            <span class="n">tones_chord</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">([</span><span class="n">p</span><span class="p">[</span><span class="mi">4</span><span class="p">]</span> <span class="o">%</span> <span class="mi">12</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">c</span> <span class="k">if</span> <span class="n">p</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">9</span><span class="p">]))</span>
+    
+            <span class="k">if</span> <span class="n">tones_chord</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">tones_chord</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ALL_CHORDS_SORTED</span><span class="p">:</span>
+                    <span class="n">tones_chord</span> <span class="o">=</span> <span class="n">check_and_fix_tones_chord</span><span class="p">(</span><span class="n">tones_chord</span><span class="p">,</span> <span class="n">use_full_chords</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    
+                <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">c</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="n">e</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">9</span><span class="p">:</span>
+                        <span class="k">if</span> <span class="n">e</span><span class="p">[</span><span class="mi">4</span><span class="p">]</span> <span class="o">%</span> <span class="mi">12</span> <span class="ow">in</span> <span class="n">tones_chord</span><span class="p">:</span>
+                            <span class="n">fixed_score</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+    
+                    <span class="k">else</span><span class="p">:</span>
                         <span class="n">fixed_score</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
-
-                <span class="k">else</span><span class="p">:</span>
-                    <span class="n">fixed_score</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
-
-        <span class="k">else</span><span class="p">:</span>
-            <span class="n">fixed_score</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">c</span><span class="p">)</span>
-
-    <span class="n">song_f</span> <span class="o">=</span> <span class="n">remove_duplicate_pitches_from_escore_notes</span><span class="p">(</span><span class="n">fixed_score</span><span class="p">)</span>
     
-    <span class="n">output_score</span> <span class="o">=</span> <span class="n">fix_escore_notes_durations</span><span class="p">(</span><span class="n">song_f</span><span class="p">,</span>
-                                                     <span class="n">max_allowed_dur</span><span class="o">=</span><span class="n">max_allowed_dur</span><span class="p">,</span>
-                                                     <span class="n">min_notes_gap</span><span class="o">=</span><span class="n">min_notes_gap</span>
-                                                    <span class="p">)</span>
-    
-    <span class="n">output_score</span><span class="p">,</span> <span class="n">patches</span><span class="p">,</span> <span class="n">overflow_patches</span> <span class="o">=</span> <span class="n">patch_enhanced_score_notes</span><span class="p">(</span><span class="n">output_score</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">fixed_score</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">c</span><span class="p">)</span>
+
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">fixed_score</span> <span class="o">=</span> <span class="n">escore_notes</span>
+
+    <span class="k">if</span> <span class="n">remove_duplicate_pitches</span><span class="p">:</span>
+        <span class="n">fixed_score</span> <span class="o">=</span> <span class="n">remove_duplicate_pitches_from_escore_notes</span><span class="p">(</span><span class="n">fixed_score</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">fix_durations</span><span class="p">:</span>
+        <span class="n">fixed_score</span> <span class="o">=</span> <span class="n">fix_escore_notes_durations</span><span class="p">(</span><span class="n">fixed_score</span><span class="p">,</span>
+                                                 <span class="n">remove_notes_with_bad_durs</span><span class="o">=</span><span class="n">remove_bad_durs</span><span class="p">,</span>
+                                                 <span class="n">max_allowed_dur</span><span class="o">=</span><span class="n">max_allowed_dur</span><span class="p">,</span>
+                                                 <span class="n">min_notes_gap</span><span class="o">=</span><span class="n">min_notes_gap</span><span class="p">,</span>
+                                                 <span class="n">min_notes_dur</span><span class="o">=</span><span class="n">min_notes_dur</span>
+                                                <span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">humanize_velocities</span><span class="p">:</span>
+        <span class="n">fixed_score</span> <span class="o">=</span> <span class="n">humanize_velocities_in_escore_notes</span><span class="p">(</span><span class="n">fixed_score</span><span class="p">)</span>
+        
+    <span class="n">output_score</span><span class="p">,</span> <span class="n">patches</span><span class="p">,</span> <span class="n">overflow_patches</span> <span class="o">=</span> <span class="n">patch_enhanced_score_notes</span><span class="p">(</span><span class="n">fixed_score</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">return_score</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">output_score</span> 
+        <span class="k">return</span> <span class="n">output_score</span>
     
     <span class="n">midi_stats</span> <span class="o">=</span> <span class="n">Tegridy_ms_SONG_to_MIDI_Converter</span><span class="p">(</span>
         <span class="n">output_score</span><span class="p">,</span>
@@ -23517,6 +23868,14 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
       </div>
       <div class="item">
       <p id="TMIDIX.Event2channelindex" class="name">var <span class="ident">Event2channelindex</span></p>
+      
+  
+  <div class="source_cont">
+</div>
+
+      </div>
+      <div class="item">
+      <p id="TMIDIX.GRID" class="name">var <span class="ident">GRID</span></p>
       
   
   <div class="source_cont">
@@ -42817,6 +43176,150 @@ percentile: lower percentile of the TOTAL count (e.g., 10.0 for lower 10%)</p>
   
       
   <div class="item">
+    <div class="name def" id="TMIDIX.normalize_midi">
+    <p>def <span class="ident">normalize_midi</span>(</p><p>midi_file_path, soft_quantize=False, norm_durations=True, norm_velocities=True, recalculate_timings=False, score_start_time=0, remove_duplicate_pitches=True, fix_bad_chords=True, fix_durations=True, remove_bad_durs=False, humanize_velocities=False, timings_divider=1, timings_clip_value=4000, max_allowed_dur=4000, min_notes_gap=0, min_notes_dur=1, velocities_divider=4, output_signature=&#39;MIDI Normalizer&#39;, output_file_name=&#39;MIDI-Normalizer-Composition&#39;, track_name=&#39;Project Los Angeles&#39;, return_score=False)</p>
+    </div>
+    
+
+    
+  
+  <div class="source_cont">
+  <p class="source_link"><a href="javascript:void(0);" onclick="toggle('source-TMIDIX.normalize_midi', this);">Show source &equiv;</a></p>
+  <div id="source-TMIDIX.normalize_midi" class="source">
+    <div class="codehilite"><pre><span></span><span class="k">def</span> <span class="nf">normalize_midi</span><span class="p">(</span><span class="n">midi_file_path</span><span class="p">,</span>
+                   <span class="n">soft_quantize</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+                   <span class="n">norm_durations</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                   <span class="n">norm_velocities</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                   <span class="n">recalculate_timings</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+                   <span class="n">score_start_time</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+                   <span class="n">remove_duplicate_pitches</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                   <span class="n">fix_bad_chords</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                   <span class="n">fix_durations</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                   <span class="n">remove_bad_durs</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+                   <span class="n">humanize_velocities</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+                   <span class="n">timings_divider</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+                   <span class="n">timings_clip_value</span><span class="o">=</span><span class="mi">4000</span><span class="p">,</span>
+                   <span class="n">max_allowed_dur</span><span class="o">=</span><span class="mi">4000</span><span class="p">,</span>
+                   <span class="n">min_notes_gap</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+                   <span class="n">min_notes_dur</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+                   <span class="n">velocities_divider</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
+                   <span class="n">output_signature</span><span class="o">=</span><span class="s1">&#39;MIDI Normalizer&#39;</span><span class="p">,</span>
+                   <span class="n">output_file_name</span><span class="o">=</span><span class="s1">&#39;MIDI-Normalizer-Composition&#39;</span><span class="p">,</span>
+                   <span class="n">track_name</span><span class="o">=</span><span class="s1">&#39;Project Los Angeles&#39;</span><span class="p">,</span>
+                   <span class="n">return_score</span><span class="o">=</span><span class="kc">False</span>
+                  <span class="p">):</span>
+    
+    <span class="n">raw_score</span> <span class="o">=</span> <span class="n">midi2single_track_ms_score</span><span class="p">(</span>
+        <span class="n">midi_file_path</span><span class="p">,</span> <span class="n">do_not_check_MIDI_signature</span><span class="o">=</span><span class="kc">True</span>
+    <span class="p">)</span>
+    
+    <span class="n">escore</span> <span class="o">=</span> <span class="n">advanced_score_processor</span><span class="p">(</span>
+        <span class="n">raw_score</span><span class="p">,</span> <span class="n">return_enhanced_score_notes</span><span class="o">=</span><span class="kc">True</span>
+    <span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+
+    <span class="k">if</span> <span class="n">soft_quantize</span><span class="p">:</span>
+        <span class="n">escore</span> <span class="o">=</span> <span class="n">quantize_escore_notes</span><span class="p">(</span><span class="n">escore</span><span class="p">,</span>
+                                       <span class="n">min_notes_gap</span><span class="o">=</span><span class="n">min_notes_gap</span><span class="p">,</span>
+                                       <span class="n">timings_clip_value</span><span class="o">=</span><span class="n">timings_clip_value</span>                                             
+                                      <span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">norm_durations</span><span class="p">:</span>
+        <span class="n">escore</span> <span class="o">=</span> <span class="n">normalize_durations</span><span class="p">(</span><span class="n">escore</span><span class="p">,</span>
+                                     <span class="n">timings_divider</span><span class="o">=</span><span class="n">timings_divider</span><span class="o">*</span><span class="mi">2</span>
+                                    <span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">norm_velocities</span><span class="p">:</span>
+        <span class="n">escore</span> <span class="o">=</span> <span class="n">normalize_velocities</span><span class="p">(</span><span class="n">escore</span><span class="p">,</span>
+                                      <span class="n">timings_divider</span><span class="o">=</span><span class="n">timings_divider</span><span class="o">*</span><span class="mi">2</span><span class="p">,</span>
+                                      <span class="n">velocities_divider</span><span class="o">=</span><span class="n">velocities_divider</span>       
+                                     <span class="p">)</span>
+
+    <span class="n">escore_notes</span> <span class="o">=</span> <span class="n">augment_enhanced_score_notes</span><span class="p">(</span><span class="n">escore</span><span class="p">,</span>
+                                                <span class="n">timings_divider</span><span class="o">=</span><span class="n">timings_divider</span><span class="p">,</span>
+                                                <span class="n">sort_drums_last</span><span class="o">=</span><span class="kc">True</span>
+                                               <span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">recalculate_timings</span><span class="p">:</span>
+        <span class="n">escore_notes</span> <span class="o">=</span> <span class="n">recalculate_score_timings</span><span class="p">(</span><span class="n">escore_notes</span><span class="p">,</span> <span class="n">start_time</span><span class="o">=</span><span class="n">score_start_time</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">remove_duplicate_pitches</span><span class="p">:</span>
+        <span class="n">escore_notes</span> <span class="o">=</span> <span class="n">remove_duplicate_pitches_from_escore_notes</span><span class="p">(</span><span class="n">escore_notes</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">fix_durations</span><span class="p">:</span>
+        <span class="n">escore_notes</span> <span class="o">=</span> <span class="n">fix_escore_notes_durations</span><span class="p">(</span><span class="n">escore_notes</span><span class="p">,</span>
+                                                  <span class="n">remove_notes_with_bad_durs</span><span class="o">=</span><span class="n">remove_bad_durs</span><span class="p">,</span>
+                                                  <span class="n">max_allowed_dur</span><span class="o">=</span><span class="n">max_allowed_dur</span><span class="p">,</span>
+                                                  <span class="n">min_notes_gap</span><span class="o">=</span><span class="n">min_notes_gap</span><span class="p">,</span>
+                                                  <span class="n">min_notes_dur</span><span class="o">=</span><span class="n">min_notes_dur</span>
+                                                 <span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">fix_bad_chords</span><span class="p">:</span>
+        <span class="n">cscore</span> <span class="o">=</span> <span class="n">chordify_score</span><span class="p">([</span><span class="mi">1000</span><span class="p">,</span> <span class="n">escore_notes</span><span class="p">])</span>
+    
+        <span class="n">fixed_score</span> <span class="o">=</span> <span class="p">[]</span>
+    
+        <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cscore</span><span class="p">:</span>
+            <span class="n">c</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="o">-</span><span class="n">x</span><span class="p">[</span><span class="mi">4</span><span class="p">])</span>
+    
+            <span class="n">tones_chord</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">([</span><span class="n">p</span><span class="p">[</span><span class="mi">4</span><span class="p">]</span> <span class="o">%</span> <span class="mi">12</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">c</span> <span class="k">if</span> <span class="n">p</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">9</span><span class="p">]))</span>
+    
+            <span class="k">if</span> <span class="n">tones_chord</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">tones_chord</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ALL_CHORDS_SORTED</span><span class="p">:</span>
+                    <span class="n">tones_chord</span> <span class="o">=</span> <span class="n">check_and_fix_tones_chord</span><span class="p">(</span><span class="n">tones_chord</span><span class="p">,</span> <span class="n">use_full_chords</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    
+                <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">c</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="n">e</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">9</span><span class="p">:</span>
+                        <span class="k">if</span> <span class="n">e</span><span class="p">[</span><span class="mi">4</span><span class="p">]</span> <span class="o">%</span> <span class="mi">12</span> <span class="ow">in</span> <span class="n">tones_chord</span><span class="p">:</span>
+                            <span class="n">fixed_score</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+    
+                    <span class="k">else</span><span class="p">:</span>
+                        <span class="n">fixed_score</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
+    
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">fixed_score</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">c</span><span class="p">)</span>
+
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">fixed_score</span> <span class="o">=</span> <span class="n">escore_notes</span>
+
+    <span class="k">if</span> <span class="n">remove_duplicate_pitches</span><span class="p">:</span>
+        <span class="n">fixed_score</span> <span class="o">=</span> <span class="n">remove_duplicate_pitches_from_escore_notes</span><span class="p">(</span><span class="n">fixed_score</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">fix_durations</span><span class="p">:</span>
+        <span class="n">fixed_score</span> <span class="o">=</span> <span class="n">fix_escore_notes_durations</span><span class="p">(</span><span class="n">fixed_score</span><span class="p">,</span>
+                                                 <span class="n">remove_notes_with_bad_durs</span><span class="o">=</span><span class="n">remove_bad_durs</span><span class="p">,</span>
+                                                 <span class="n">max_allowed_dur</span><span class="o">=</span><span class="n">max_allowed_dur</span><span class="p">,</span>
+                                                 <span class="n">min_notes_gap</span><span class="o">=</span><span class="n">min_notes_gap</span><span class="p">,</span>
+                                                 <span class="n">min_notes_dur</span><span class="o">=</span><span class="n">min_notes_dur</span>
+                                                <span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">humanize_velocities</span><span class="p">:</span>
+        <span class="n">fixed_score</span> <span class="o">=</span> <span class="n">humanize_velocities_in_escore_notes</span><span class="p">(</span><span class="n">fixed_score</span><span class="p">)</span>
+        
+    <span class="n">output_score</span><span class="p">,</span> <span class="n">patches</span><span class="p">,</span> <span class="n">overflow_patches</span> <span class="o">=</span> <span class="n">patch_enhanced_score_notes</span><span class="p">(</span><span class="n">fixed_score</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">return_score</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">output_score</span>
+    
+    <span class="n">midi_stats</span> <span class="o">=</span> <span class="n">Tegridy_ms_SONG_to_MIDI_Converter</span><span class="p">(</span>
+        <span class="n">output_score</span><span class="p">,</span>
+        <span class="n">output_signature</span><span class="o">=</span><span class="n">output_signature</span><span class="p">,</span>
+        <span class="n">output_file_name</span><span class="o">=</span><span class="n">output_file_name</span><span class="p">,</span>
+        <span class="n">track_name</span><span class="o">=</span><span class="n">track_name</span><span class="p">,</span>
+        <span class="n">list_of_MIDI_patches</span><span class="o">=</span><span class="n">patches</span><span class="p">,</span>
+        <span class="n">timings_multiplier</span><span class="o">=</span><span class="n">timings_divider</span><span class="p">,</span>
+        <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span>
+    <span class="p">)</span>
+
+    <span class="k">return</span> <span class="n">midi_stats</span>
+</pre></div>
+
+  </div>
+</div>
+
+  </div>
+  
+      
+  <div class="item">
     <div class="name def" id="TMIDIX.normalize_velocities">
     <p>def <span class="ident">normalize_velocities</span>(</p><p>score, timings_divider=1, velocities_divider=4)</p>
     </div>
@@ -42937,112 +43440,6 @@ percentile: lower percentile of the TOTAL count (e.g., 10.0 for lower 10%)</p>
             <span class="n">out</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">ev2</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">out</span>
-</pre></div>
-
-  </div>
-</div>
-
-  </div>
-  
-      
-  <div class="item">
-    <div class="name def" id="TMIDIX.normalzie_midi">
-    <p>def <span class="ident">normalzie_midi</span>(</p><p>midi_file_path, timings_divider=1, max_allowed_dur=4000, min_notes_gap=0, velocities_divider=4, output_signature=&#39;MIDI Normalizer&#39;, output_file_name=&#39;MIDI-Normalizer-Composition&#39;, track_name=&#39;Project Los Angeles&#39;, return_score=False)</p>
-    </div>
-    
-
-    
-  
-  <div class="source_cont">
-  <p class="source_link"><a href="javascript:void(0);" onclick="toggle('source-TMIDIX.normalzie_midi', this);">Show source &equiv;</a></p>
-  <div id="source-TMIDIX.normalzie_midi" class="source">
-    <div class="codehilite"><pre><span></span><span class="k">def</span> <span class="nf">normalzie_midi</span><span class="p">(</span><span class="n">midi_file_path</span><span class="p">,</span>
-                   <span class="n">timings_divider</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
-                   <span class="n">max_allowed_dur</span><span class="o">=</span><span class="mi">4000</span><span class="p">,</span>
-                   <span class="n">min_notes_gap</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
-                   <span class="n">velocities_divider</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
-                   <span class="n">output_signature</span><span class="o">=</span><span class="s1">&#39;MIDI Normalizer&#39;</span><span class="p">,</span>
-                   <span class="n">output_file_name</span><span class="o">=</span><span class="s1">&#39;MIDI-Normalizer-Composition&#39;</span><span class="p">,</span>
-                   <span class="n">track_name</span><span class="o">=</span><span class="s1">&#39;Project Los Angeles&#39;</span><span class="p">,</span>
-                   <span class="n">return_score</span><span class="o">=</span><span class="kc">False</span>
-                  <span class="p">):</span>
-    
-    <span class="n">raw_score</span> <span class="o">=</span> <span class="n">midi2single_track_ms_score</span><span class="p">(</span>
-        <span class="n">midi_file_path</span><span class="p">,</span> <span class="n">do_not_check_MIDI_signature</span><span class="o">=</span><span class="kc">True</span>
-    <span class="p">)</span>
-    
-    <span class="n">escore</span> <span class="o">=</span> <span class="n">advanced_score_processor</span><span class="p">(</span>
-        <span class="n">raw_score</span><span class="p">,</span> <span class="n">return_enhanced_score_notes</span><span class="o">=</span><span class="kc">True</span>
-    <span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
-
-    <span class="n">escore</span> <span class="o">=</span> <span class="n">normalize_durations</span><span class="p">(</span><span class="n">escore</span><span class="p">,</span>
-                                 <span class="n">timings_divider</span><span class="o">=</span><span class="n">timings_divider</span><span class="o">*</span><span class="mi">2</span>
-                                <span class="p">)</span>
-
-    <span class="n">escore</span> <span class="o">=</span> <span class="n">normalize_velocities</span><span class="p">(</span><span class="n">escore</span><span class="p">,</span>
-                                  <span class="n">timings_divider</span><span class="o">=</span><span class="n">timings_divider</span><span class="o">*</span><span class="mi">2</span><span class="p">,</span>
-                                  <span class="n">velocities_divider</span><span class="o">=</span><span class="n">velocities_divider</span>       
-                                 <span class="p">)</span>
-
-    <span class="n">escore_notes</span> <span class="o">=</span> <span class="n">augment_enhanced_score_notes</span><span class="p">(</span><span class="n">escore</span><span class="p">,</span>
-                                                       <span class="n">timings_divider</span><span class="o">=</span><span class="n">timings_divider</span><span class="p">,</span>
-                                                       <span class="n">sort_drums_last</span><span class="o">=</span><span class="kc">True</span>
-                                                      <span class="p">)</span>
-
-    <span class="n">escore_notes</span> <span class="o">=</span> <span class="n">remove_duplicate_pitches_from_escore_notes</span><span class="p">(</span><span class="n">escore_notes</span><span class="p">)</span>
-    
-    <span class="n">escore_notes</span> <span class="o">=</span> <span class="n">fix_escore_notes_durations</span><span class="p">(</span><span class="n">escore_notes</span><span class="p">,</span>
-                                                     <span class="n">max_allowed_dur</span><span class="o">=</span><span class="n">max_allowed_dur</span><span class="p">,</span>
-                                                     <span class="n">min_notes_gap</span><span class="o">=</span><span class="n">min_notes_gap</span>
-                                                    <span class="p">)</span>
-       
-    <span class="n">cscore</span> <span class="o">=</span> <span class="n">chordify_score</span><span class="p">([</span><span class="mi">1000</span><span class="p">,</span> <span class="n">escore_notes</span><span class="p">])</span>
-
-    <span class="n">fixed_score</span> <span class="o">=</span> <span class="p">[]</span>
-
-    <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cscore</span><span class="p">:</span>
-        <span class="n">c</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="o">-</span><span class="n">x</span><span class="p">[</span><span class="mi">4</span><span class="p">])</span>
-
-        <span class="n">tones_chord</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">([</span><span class="n">p</span><span class="p">[</span><span class="mi">4</span><span class="p">]</span> <span class="o">%</span> <span class="mi">12</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">c</span> <span class="k">if</span> <span class="n">p</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">9</span><span class="p">]))</span>
-
-        <span class="k">if</span> <span class="n">tones_chord</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">tones_chord</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ALL_CHORDS_SORTED</span><span class="p">:</span>
-                <span class="n">tones_chord</span> <span class="o">=</span> <span class="n">check_and_fix_tones_chord</span><span class="p">(</span><span class="n">tones_chord</span><span class="p">,</span> <span class="n">use_full_chords</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-
-            <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">c</span><span class="p">:</span>
-                <span class="k">if</span> <span class="n">e</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">9</span><span class="p">:</span>
-                    <span class="k">if</span> <span class="n">e</span><span class="p">[</span><span class="mi">4</span><span class="p">]</span> <span class="o">%</span> <span class="mi">12</span> <span class="ow">in</span> <span class="n">tones_chord</span><span class="p">:</span>
-                        <span class="n">fixed_score</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
-
-                <span class="k">else</span><span class="p">:</span>
-                    <span class="n">fixed_score</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">e</span><span class="p">)</span>
-
-        <span class="k">else</span><span class="p">:</span>
-            <span class="n">fixed_score</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">c</span><span class="p">)</span>
-
-    <span class="n">song_f</span> <span class="o">=</span> <span class="n">remove_duplicate_pitches_from_escore_notes</span><span class="p">(</span><span class="n">fixed_score</span><span class="p">)</span>
-    
-    <span class="n">output_score</span> <span class="o">=</span> <span class="n">fix_escore_notes_durations</span><span class="p">(</span><span class="n">song_f</span><span class="p">,</span>
-                                                     <span class="n">max_allowed_dur</span><span class="o">=</span><span class="n">max_allowed_dur</span><span class="p">,</span>
-                                                     <span class="n">min_notes_gap</span><span class="o">=</span><span class="n">min_notes_gap</span>
-                                                    <span class="p">)</span>
-    
-    <span class="n">output_score</span><span class="p">,</span> <span class="n">patches</span><span class="p">,</span> <span class="n">overflow_patches</span> <span class="o">=</span> <span class="n">patch_enhanced_score_notes</span><span class="p">(</span><span class="n">output_score</span><span class="p">)</span>
-
-    <span class="k">if</span> <span class="n">return_score</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">output_score</span> 
-    
-    <span class="n">midi_stats</span> <span class="o">=</span> <span class="n">Tegridy_ms_SONG_to_MIDI_Converter</span><span class="p">(</span>
-        <span class="n">output_score</span><span class="p">,</span>
-        <span class="n">output_signature</span><span class="o">=</span><span class="n">output_signature</span><span class="p">,</span>
-        <span class="n">output_file_name</span><span class="o">=</span><span class="n">output_file_name</span><span class="p">,</span>
-        <span class="n">track_name</span><span class="o">=</span><span class="n">track_name</span><span class="p">,</span>
-        <span class="n">list_of_MIDI_patches</span><span class="o">=</span><span class="n">patches</span><span class="p">,</span>
-        <span class="n">timings_multiplier</span><span class="o">=</span><span class="n">timings_divider</span><span class="p">,</span>
-        <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span>
-    <span class="p">)</span>
-
-    <span class="k">return</span> <span class="n">midi_stats</span>
 </pre></div>
 
   </div>
@@ -45963,6 +46360,194 @@ all shifted values fit into the smallest standard integer type among:
         <span class="n">smoothed</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="n">window</span><span class="p">)</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">window</span><span class="p">)))</span>
         
     <span class="k">return</span> <span class="n">smoothed</span>
+</pre></div>
+
+  </div>
+</div>
+
+  </div>
+  
+      
+  <div class="item">
+    <div class="name def" id="TMIDIX.snap_score_to_grid">
+    <p>def <span class="ident">snap_score_to_grid</span>(</p><p>score, grid_values=[1, 2, 4, 6, 8, 32, 10, 12, 14, 16, 18, 20, 22, 24, 28, 30, 48, 64], beat_ms=None, tempo_bpm=None, chord_tol_ms=None, back_factor=0.4, max_backward_ms=45.0, forward_bonus=0.1, duration_hint=True, preserve_order=True, resort=True, verbose=False)</p>
+    </div>
+    
+
+    
+  
+    <div class="desc"><p>Snap MIDI.py note onsets (millisecond, single flat track) to a musical grid.
+score         flat list of MIDI.py events in ms absolute time
+              (midi2ms_score output, ticks removed). Note events:
+              ['note', start_ms, dur_ms, channel, note, velocity, extra]
+              The 7th element (index 6) is a no-op and is passed through.
+              Non-note events are preserved unchanged.
+grid_values   note-value denominators, e.g. [1,2,4,8,16,32]
+              (1=whole, 2=half, 4=quarter, 8=eighth, 16=sixteenth,
+               32=thirty-second). Spacing for value v = (4<em>beat_ms)/v.
+beat_ms       quarter-note period in ms (auto-detected if None).
+tempo_bpm     overrides beat_ms  (beat_ms = 60000/tempo_bpm).
+chord_tol_ms  max onset spread to group asynchronous chord notes
+              (default min(45.0, finest</em>0.5)).
+back_factor   backward snaps allowed only within back_factor*finest
+              of a grid line (default 0.40).
+max_backward_ms  absolute cap on any backward shift (default 45.0).
+forward_bonus    fraction of finest added to forward candidate score
+              so forward wins near-ties (default 0.10).
+duration_hint    use note durations to bias toward the correct grid level.
+preserve_order   enforce non-decreasing snapped onsets.
+resort           re-sort output events by time.
+verbose          print detected tempo + statistics.
+Returns: new score (same structure), onsets snapped, durations + 7th
+         element preserved.</p></div>
+  <div class="source_cont">
+  <p class="source_link"><a href="javascript:void(0);" onclick="toggle('source-TMIDIX.snap_score_to_grid', this);">Show source &equiv;</a></p>
+  <div id="source-TMIDIX.snap_score_to_grid" class="source">
+    <div class="codehilite"><pre><span></span><span class="k">def</span> <span class="nf">snap_score_to_grid</span><span class="p">(</span>
+    <span class="n">score</span><span class="p">,</span>
+    <span class="n">grid_values</span><span class="o">=</span><span class="n">GRID</span><span class="p">,</span>
+    <span class="n">beat_ms</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">tempo_bpm</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">chord_tol_ms</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+    <span class="n">back_factor</span><span class="o">=</span><span class="mf">0.40</span><span class="p">,</span>
+    <span class="n">max_backward_ms</span><span class="o">=</span><span class="mf">45.0</span><span class="p">,</span>
+    <span class="n">forward_bonus</span><span class="o">=</span><span class="mf">0.10</span><span class="p">,</span>
+    <span class="n">duration_hint</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">preserve_order</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">resort</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+    <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">    Snap MIDI.py note onsets (millisecond, single flat track) to a musical grid.</span>
+<span class="sd">    score         flat list of MIDI.py events in ms absolute time</span>
+<span class="sd">                  (midi2ms_score output, ticks removed). Note events:</span>
+<span class="sd">                  [&#39;note&#39;, start_ms, dur_ms, channel, note, velocity, extra]</span>
+<span class="sd">                  The 7th element (index 6) is a no-op and is passed through.</span>
+<span class="sd">                  Non-note events are preserved unchanged.</span>
+<span class="sd">    grid_values   note-value denominators, e.g. [1,2,4,8,16,32]</span>
+<span class="sd">                  (1=whole, 2=half, 4=quarter, 8=eighth, 16=sixteenth,</span>
+<span class="sd">                   32=thirty-second). Spacing for value v = (4*beat_ms)/v.</span>
+<span class="sd">    beat_ms       quarter-note period in ms (auto-detected if None).</span>
+<span class="sd">    tempo_bpm     overrides beat_ms  (beat_ms = 60000/tempo_bpm).</span>
+<span class="sd">    chord_tol_ms  max onset spread to group asynchronous chord notes</span>
+<span class="sd">                  (default min(45.0, finest*0.5)).</span>
+<span class="sd">    back_factor   backward snaps allowed only within back_factor*finest</span>
+<span class="sd">                  of a grid line (default 0.40).</span>
+<span class="sd">    max_backward_ms  absolute cap on any backward shift (default 45.0).</span>
+<span class="sd">    forward_bonus    fraction of finest added to forward candidate score</span>
+<span class="sd">                  so forward wins near-ties (default 0.10).</span>
+<span class="sd">    duration_hint    use note durations to bias toward the correct grid level.</span>
+<span class="sd">    preserve_order   enforce non-decreasing snapped onsets.</span>
+<span class="sd">    resort           re-sort output events by time.</span>
+<span class="sd">    verbose          print detected tempo + statistics.</span>
+<span class="sd">    Returns: new score (same structure), onsets snapped, durations + 7th</span>
+<span class="sd">             element preserved.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">score</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">[]</span>
+
+    <span class="c1"># tolerate a leading ticks integer, just in case it wasn&#39;t stripped</span>
+    <span class="n">leading_ticks</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">events</span> <span class="o">=</span> <span class="n">score</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">events</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">events</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="nb">int</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">events</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="nb">bool</span><span class="p">):</span>
+        <span class="n">leading_ticks</span> <span class="o">=</span> <span class="n">events</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="n">events</span> <span class="o">=</span> <span class="n">events</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span>
+
+    <span class="c1"># collect note events</span>
+    <span class="n">note_idxs</span> <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">e</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">events</span><span class="p">)</span>
+                 <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="nb">list</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">e</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="mi">6</span> <span class="ow">and</span> <span class="n">e</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="s1">&#39;note&#39;</span><span class="p">]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">note_idxs</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">score</span><span class="p">)</span>
+
+    <span class="n">notes</span> <span class="o">=</span> <span class="p">[</span><span class="n">events</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">note_idxs</span><span class="p">]</span>
+    <span class="n">onsets</span> <span class="o">=</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">n</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">notes</span><span class="p">]</span>
+    <span class="n">durs</span> <span class="o">=</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">n</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">n</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">2</span> <span class="k">else</span> <span class="mf">0.0</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">notes</span><span class="p">]</span>
+
+    <span class="c1"># ---- 1. beat period -------------------------------------------------- #</span>
+    <span class="k">if</span> <span class="n">tempo_bpm</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">beat</span> <span class="o">=</span> <span class="mf">60000.0</span> <span class="o">/</span> <span class="nb">float</span><span class="p">(</span><span class="n">tempo_bpm</span><span class="p">)</span>
+    <span class="k">elif</span> <span class="n">beat_ms</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">beat</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">beat_ms</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">beat</span> <span class="o">=</span> <span class="n">_detect_beat_period_ms</span><span class="p">(</span><span class="n">onsets</span><span class="p">)</span>
+
+    <span class="c1"># ---- 2. grid --------------------------------------------------------- #</span>
+    <span class="n">gvs</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">grid_values</span> <span class="k">if</span> <span class="nb">int</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">))</span>
+    <span class="n">whole</span> <span class="o">=</span> <span class="mf">4.0</span> <span class="o">*</span> <span class="n">beat</span>
+    <span class="n">spacings_asc</span> <span class="o">=</span> <span class="p">[(</span><span class="n">v</span><span class="p">,</span> <span class="n">whole</span> <span class="o">/</span> <span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">gvs</span><span class="p">]</span>            <span class="c1"># coarse (small v) first</span>
+    <span class="n">spacings_by_v</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">spacings_asc</span><span class="p">)</span>
+    <span class="n">finest</span> <span class="o">=</span> <span class="n">spacings_by_v</span><span class="p">[</span><span class="n">gvs</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]]</span>
+    <span class="k">if</span> <span class="n">finest</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="n">finest</span> <span class="o">=</span> <span class="n">beat</span>
+
+    <span class="k">if</span> <span class="n">chord_tol_ms</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">chord_tol_ms</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="mf">45.0</span><span class="p">,</span> <span class="n">finest</span> <span class="o">*</span> <span class="mf">0.5</span><span class="p">)</span>
+    <span class="n">back_window</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">max_backward_ms</span><span class="p">,</span> <span class="n">finest</span> <span class="o">*</span> <span class="n">back_factor</span><span class="p">)</span>
+
+    <span class="c1"># ---- 3. chord grouping (async onsets -&gt; one reference) --------------- #</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">notes</span><span class="p">)),</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">k</span><span class="p">:</span> <span class="p">(</span><span class="n">onsets</span><span class="p">[</span><span class="n">k</span><span class="p">],</span> <span class="n">k</span><span class="p">))</span>
+    <span class="n">groups</span><span class="p">,</span> <span class="n">cur</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[</span><span class="n">order</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span>
+    <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">order</span><span class="p">[</span><span class="mi">1</span><span class="p">:]:</span>
+        <span class="k">if</span> <span class="n">onsets</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">-</span> <span class="n">onsets</span><span class="p">[</span><span class="n">cur</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span> <span class="o">&lt;=</span> <span class="n">chord_tol_ms</span><span class="p">:</span>
+            <span class="n">cur</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">k</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">groups</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">cur</span><span class="p">);</span> <span class="n">cur</span> <span class="o">=</span> <span class="p">[</span><span class="n">k</span><span class="p">]</span>
+    <span class="n">groups</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">cur</span><span class="p">)</span>
+
+    <span class="n">group_ref</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">g</span> <span class="ow">in</span> <span class="n">groups</span><span class="p">:</span>
+        <span class="n">gs</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">onsets</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">g</span><span class="p">)</span>
+        <span class="n">group_ref</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">gs</span><span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="n">gs</span><span class="p">)</span> <span class="o">//</span> <span class="mi">2</span><span class="p">])</span>                 <span class="c1"># median, robust</span>
+
+    <span class="c1"># ---- 4. snap each group reference ------------------------------------ #</span>
+    <span class="n">snapped</span> <span class="o">=</span> <span class="p">[</span><span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">notes</span><span class="p">)</span>
+    <span class="n">prev_snapped</span> <span class="o">=</span> <span class="o">-</span><span class="nb">float</span><span class="p">(</span><span class="s1">&#39;inf&#39;</span><span class="p">)</span>
+    <span class="n">n_back</span> <span class="o">=</span> <span class="n">n_fwd</span> <span class="o">=</span> <span class="n">n_exact</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">gi</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">groups</span><span class="p">):</span>
+        <span class="n">t</span> <span class="o">=</span> <span class="n">group_ref</span><span class="p">[</span><span class="n">gi</span><span class="p">]</span>
+        <span class="c1"># duration hint = longest note in the chord (defines its rhythmic level)</span>
+        <span class="n">gdur</span> <span class="o">=</span> <span class="nb">max</span><span class="p">((</span><span class="n">durs</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">g</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+        <span class="n">st</span> <span class="o">=</span> <span class="n">_snap_one</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="n">finest</span><span class="p">,</span> <span class="n">spacings_asc</span><span class="p">,</span> <span class="n">back_window</span><span class="p">,</span>
+                       <span class="n">forward_bonus</span><span class="p">,</span> <span class="n">duration_hint</span><span class="p">,</span> <span class="n">dur</span><span class="o">=</span><span class="n">gdur</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">preserve_order</span> <span class="ow">and</span> <span class="n">st</span> <span class="o">&lt;</span> <span class="n">prev_snapped</span><span class="p">:</span>
+            <span class="n">st</span> <span class="o">=</span> <span class="n">prev_snapped</span>                              <span class="c1"># never slip backwards</span>
+        <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">st</span> <span class="o">-</span> <span class="n">t</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">1e-6</span><span class="p">:</span>
+            <span class="n">n_exact</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="k">elif</span> <span class="n">st</span> <span class="o">&lt;</span> <span class="n">t</span><span class="p">:</span>
+            <span class="n">n_back</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">n_fwd</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="n">group_ref</span><span class="p">[</span><span class="n">gi</span><span class="p">]</span> <span class="o">=</span> <span class="n">st</span>
+        <span class="n">prev_snapped</span> <span class="o">=</span> <span class="n">st</span>
+        <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">g</span><span class="p">:</span>
+            <span class="n">snapped</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">st</span>
+
+    <span class="c1"># ---- 5. rebuild events ---------------------------------------------- #</span>
+    <span class="n">new_events</span> <span class="o">=</span> <span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="n">e</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="nb">list</span><span class="p">)</span> <span class="k">else</span> <span class="n">e</span> <span class="k">for</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">events</span><span class="p">]</span>
+    <span class="k">for</span> <span class="n">pos</span><span class="p">,</span> <span class="n">nk</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">note_idxs</span><span class="p">):</span>
+        <span class="n">new_events</span><span class="p">[</span><span class="n">nk</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="nb">round</span><span class="p">(</span><span class="n">snapped</span><span class="p">[</span><span class="n">pos</span><span class="p">]))</span>       <span class="c1"># onset only</span>
+        <span class="c1"># duration (idx 2), channel/note/velocity, and the 7th element (idx 6)</span>
+        <span class="c1"># are left untouched.</span>
+
+    <span class="k">if</span> <span class="n">resort</span><span class="p">:</span>
+        <span class="k">def</span> <span class="nf">time_key</span><span class="p">(</span><span class="n">e</span><span class="p">):</span>
+            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">e</span><span class="p">,</span> <span class="nb">list</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">e</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="mi">2</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">e</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+            <span class="k">return</span> <span class="mi">0</span>
+        <span class="n">indexed</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="nb">enumerate</span><span class="p">(</span><span class="n">new_events</span><span class="p">))</span>
+        <span class="n">indexed</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="p">(</span><span class="n">time_key</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="mi">1</span><span class="p">]),</span> <span class="n">p</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>
+        <span class="n">new_events</span> <span class="o">=</span> <span class="p">[</span><span class="n">e</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">e</span> <span class="ow">in</span> <span class="n">indexed</span><span class="p">]</span>
+
+    <span class="k">if</span> <span class="n">verbose</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;[snap_score_to_grid] beat=</span><span class="si">{</span><span class="n">beat</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> ms &quot;</span>
+              <span class="sa">f</span><span class="s2">&quot;(</span><span class="si">{</span><span class="mf">60000.0</span><span class="o">/</span><span class="n">beat</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> BPM), finest grid=</span><span class="si">{</span><span class="n">finest</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> ms, &quot;</span>
+              <span class="sa">f</span><span class="s2">&quot;chord_tol=</span><span class="si">{</span><span class="n">chord_tol_ms</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> ms, back_window=</span><span class="si">{</span><span class="n">back_window</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> ms&quot;</span><span class="p">)</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;[snap_score_to_grid] snaps: exact=</span><span class="si">{</span><span class="n">n_exact</span><span class="si">}</span><span class="s2">, &quot;</span>
+              <span class="sa">f</span><span class="s2">&quot;forward=</span><span class="si">{</span><span class="n">n_fwd</span><span class="si">}</span><span class="s2">, backward=</span><span class="si">{</span><span class="n">n_back</span><span class="si">}</span><span class="s2">, groups=</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">groups</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">leading_ticks</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">leading_ticks</span><span class="p">]</span> <span class="o">+</span> <span class="n">new_events</span>
+    <span class="k">return</span> <span class="n">new_events</span>
 </pre></div>
 
   </div>
