@@ -1,23 +1,14 @@
----
-title: Karaoke MIDI Player
-emoji: 🎤
-colorFrom: indigo
-colorTo: purple
-sdk: gradio
-sdk_version: 6.34.0
-python_version: "3.12"
-app_file: app.py
-fullWidth: true
-tags:
-  - midi
-  - karaoke
-  - soundfont
-  - music
----
-
 # Karaoke MIDI Player
 
 Sing along with a MIDI arrangement, follow the syllables, and watch the score scroll across a Galaxy night sky. The original demo **Orbit of Our Own** plays immediately. It includes a melody guide, grand piano, electric bass, strings, nylon guitar and drums.
+
+![Karaoke MIDI Player](./artwork/Karaoke_MIDI_Player.webp)
+
+## Demo
+
+[Self-Contained HTML](https://htmlpreview.github.io/?https://github.com/asigalov61/tegridy-tools/blob/main/tegridy-tools/Karaoke-MIDI-Player/demo/Orbit_of_Our_Own.html)
+
+[Hugging Face Gradio Space](https://huggingface.co/spaces/projectlosangeles/Karaoke-MIDI-Player)
 
 ## Start the player
 
@@ -85,7 +76,10 @@ python -m unittest discover -s tests -v
 For the optional synthesis test, set `TEST_RENDER=1` before the command. In PowerShell, run `$env:TEST_RENDER="1"` first. The remaining tests need no SoundFont or external songs.
 
 ## Credits and assets
-
+- [OpenAI's Astra 6.3 AI Model](https://chatgpt.com/)
 - [Peter Billam's MIDI.py](https://github.com/asigalov61/tegridy-tools/blob/main/tegridy-tools/MIDI.py), version 6.7, bundled unchanged from Tegridy Tools. The upstream repository license accompanies the module in LICENSE-Tegridy.txt.
 - [Arthur Ryzhak's midirenderer](https://github.com/ryzhakar/midirenderer), [Gradio](https://github.com/gradio-app/gradio), [Project Los Angeles SoundFonts](https://huggingface.co/datasets/projectlosangeles/soundfonts4u) and the [reference player](https://huggingface.co/spaces/projectlosangeles/midi-karaoke/blob/main/app.py).
 - Plus Jakarta Sans is bundled under the SIL Open Font License in assets/OFL.txt. The original Galaxy backdrop, vector mark and demo performance are included locally. The demo MIDI, matching timing JSON and pre-rendered MP3 live in assets. The user test songs and SoundFont binary are excluded.
+
+## Project Los Angeles
+## Tegridy Code 2026
