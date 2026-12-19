@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+.ruff_cache/
+*.py[cod]
+*.sf2
+*.wav
+.DS_Store

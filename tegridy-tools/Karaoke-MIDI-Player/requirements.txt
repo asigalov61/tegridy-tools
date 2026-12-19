@@ -1,0 +1,6 @@
+gradio==6.34.0
+midirenderer==0.1.3
+huggingface_hub>=1.0,<3
+numpy>=1.26,<3
+tqdm>=4.66,<5
+socksio>=1.0,<2

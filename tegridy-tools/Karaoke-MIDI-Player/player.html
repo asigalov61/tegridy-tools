@@ -1,0 +1,131 @@
+<div id="galaxy" data-theme="dark">
+  <header class="mast">
+    <div class="brand">
+      <img id="logo" alt="" />
+      <h1>Karaoke MIDI Player</h1>
+    </div>
+    <div class="tools">
+      <input type="file" multiple id="files" accept=".mid,.midi,.kar" hidden />
+      <button class="primary" id="open" title="Open MIDI or KAR files (O)" aria-label="Open MIDI">
+        <i data-i="upload"></i><span>Open MIDI</span>
+      </button>
+      <div class="divider"></div>
+      <button id="queue" title="Play queue" aria-label="Play queue">
+        <i data-i="queue"></i><small id="num" hidden></small>
+      </button>
+      <button id="settings" title="Player settings" aria-label="Player settings">
+        <i data-i="sliders"></i>
+      </button>
+      <button id="theme" title="Theme" aria-label="Theme"><i data-i="moon"></i></button>
+      <button id="full" title="Full screen (F)" aria-label="Full screen"><i data-i="expand"></i></button>
+    </div>
+  </header>
+  <main id="stage">
+    <div id="vista"></div>
+    <canvas id="stars" aria-hidden="true"></canvas>
+    <section id="lyricstage" aria-label="Synchronized lyrics">
+      <button id="before" class="verse" aria-label="Previous line"></button>
+      <button id="current" class="verse" dir="auto" aria-live="off"></button>
+      <button id="after" class="verse" aria-label="Next line"></button>
+    </section>
+    <button id="jump" hidden></button>
+    <div id="live" class="sr" aria-live="polite"></div>
+  </main>
+  <section id="roll" aria-label="Piano roll">
+    <div id="rollbar">
+      <button id="fold" aria-expanded="true" title="Show or hide piano roll (P)">
+        <i data-i="keys"></i>Piano roll<i data-i="down"></i>
+      </button>
+      <div class="divider"></div>
+      <span class="bpm"><i data-i="tempo"></i><span id="bpm"></span></span>
+      <div class="grow"></div>
+      <label class="filter"
+        ><span id="chosen">All channels</span><i data-i="down"></i
+        ><select id="filter" aria-label="Piano roll channel"></select
+      ></label>
+      <div class="zoomset">
+        <button id="out" aria-label="Zoom out" title="Zoom out"><i data-i="minus"></i></button>
+        <button id="zoom" aria-label="Reset zoom" title="Reset zoom">1×</button>
+        <button id="in" aria-label="Zoom in" title="Zoom in"><i data-i="plus"></i></button>
+      </div>
+      <div class="divider"></div>
+      <button id="mix" aria-label="Channel mixer and key" title="Channel mixer and key">
+        <i data-i="mix"></i><span>Mixer</span>
+      </button>
+    </div>
+    <div id="lane">
+      <canvas
+        id="notes"
+        tabindex="0"
+        aria-label="Piano roll. Click or drag to seek, scroll to zoom. Arrow keys seek."
+        role="slider"
+        aria-valuemin="0"
+      ></canvas
+      ><output id="tip" hidden></output>
+    </div>
+  </section>
+  <footer id="deck">
+    <div id="timeline">
+      <time id="position">0:00</time>
+      <div class="rail">
+        <input
+          id="seek"
+          aria-label="Song position"
+          type="range"
+          min="0"
+          max="1"
+          step="0.001"
+          value="0"
+        /><b id="flagA" hidden>A</b><b id="flagB" hidden>B</b>
+      </div>
+      <time id="total">0:00</time>
+    </div>
+    <div class="transport">
+      <div class="identity">
+        <div class="cover" aria-hidden="true"></div>
+        <div class="song">
+          <strong id="song">Orbit of Our Own</strong><span id="artist">Galaxy Sessions</span>
+        </div>
+      </div>
+      <div class="center">
+        <button id="repeat" title="Repeat song (R)" aria-label="Repeat song" aria-pressed="false">
+          <i data-i="repeat"></i>
+        </button>
+        <button id="prev" title="Previous lyric (↑)" aria-label="Previous lyric">
+          <i data-i="back"></i>
+        </button>
+        <button id="play" title="Play (Space)" aria-label="Play" disabled><i data-i="play"></i></button>
+        <button id="next" title="Next lyric (↓)" aria-label="Next lyric"><i data-i="next"></i></button>
+        <button id="lyrics" title="All lyrics (L)" aria-label="All lyrics">
+          <i data-i="lyrics"></i>
+        </button>
+      </div>
+      <div class="right">
+        <button id="speed" title="Playback speed" aria-label="Playback speed">1×</button>
+        <button id="vol" aria-label="Mute" title="Mute (M)"><i data-i="volume"></i></button>
+        <input id="volume" aria-label="Volume" type="range" min="0" max="1" step="0.01" value="0.85" />
+        <a id="save" download title="Download audio" aria-label="Download audio"
+          ><i data-i="download"></i
+        ></a>
+      </div>
+    </div>
+  </footer>
+  <audio id="audio" preload="auto" playsinline></audio>
+  <div id="scrim" hidden></div>
+  <aside id="drawer" role="dialog" aria-modal="true" aria-labelledby="paneltitle" hidden>
+    <div class="panelhead">
+      <h2 id="paneltitle"></h2>
+      <button id="close" aria-label="Close"><i data-i="close"></i></button>
+    </div>
+    <div id="panel"></div>
+  </aside>
+  <div id="busy" hidden role="status">
+    <div class="spinner"></div>
+    <div><strong id="working"></strong><small id="detail"></small></div>
+    <button id="cancel" aria-label="Dismiss render" title="Return to player">
+      <i data-i="close"></i>
+    </button>
+  </div>
+  <div id="drop" hidden><i data-i="upload"></i>Drop MIDI or KAR files</div>
+  <div id="toast" role="alert" hidden></div>
+</div>
