@@ -52,7 +52,7 @@ from __future__ import annotations
 
 ###################################################################################
 
-__version__ = "26.10.19" # TMIDIX version
+__version__ = "26.12.18" # TMIDIX version
 
 ###################################################################################
 
@@ -1511,10 +1511,9 @@ from itertools import cycle
 from itertools import product
 from itertools import accumulate
 
-from collections import Counter
-from collections import defaultdict
-from collections import OrderedDict
-from collections import deque
+from collections import Counter, defaultdict
+from collections import OrderedDict, deque
+from collections import namedtuple
 
 from operator import itemgetter
 from operator import ne as _ne
@@ -21236,6 +21235,415 @@ def list_to_num_dict(lst, reverse=False):
         return {i: lst[i] for i in range(len(lst))}
         
     return {lst[i]: i for i in range(len(lst))}
+
+###################################################################################
+
+import numpy as np
+
+def sort_similar_sublists(
+    sequences,
+    *,
+    sort_by_len=False,
+    length_weight=0.0,
+    anchor="first",
+    metric="jaccard",
+    reverse=False,
+    ):
+
+    if not sequences:
+        return []
+
+    n = len(sequences)
+
+    if n == 1:
+        return [list(sequences[0])]
+
+    sets = [set(s) for s in sequences]
+    lengths = np.array([len(s) for s in sets])
+
+    element_freq = {}
+
+    for s in sets:
+        for x in s:
+            element_freq[x] = element_freq.get(x, 0) + 1
+
+    def similarity(a, b):
+        intersection = len(a & b)
+
+        if metric == "jaccard":
+            union = len(a | b)
+            sim = intersection / union if union else 1.0
+
+        elif metric == "overlap":
+            denom = min(len(a), len(b))
+            sim = intersection / denom if denom else 1.0
+
+        elif metric == "cosine":
+            denom = np.sqrt(len(a) * len(b))
+            sim = intersection / denom if denom else 1.0
+
+        else:
+            raise ValueError(f"Unknown metric: {metric}")
+
+        if length_weight:
+            max_len = max(len(a), len(b), 1)
+            len_sim = 1.0 - abs(len(a) - len(b)) / max_len
+
+            sim = (
+                (1.0 - length_weight) * sim
+                + length_weight * len_sim
+            )
+
+        return sim
+
+    if anchor == "first":
+        current = 0
+    elif anchor == "longest":
+        current = int(np.argmax(lengths))
+    elif anchor == "shortest":
+        current = int(np.argmin(lengths))
+    elif isinstance(anchor, int):
+        current = anchor
+        if not 0 <= current < n:
+            raise IndexError("anchor index out of range")
+    else:
+        raise ValueError("Invalid anchor")
+
+    remaining = set(range(n))
+    remaining.remove(current)
+
+    result = [current]
+
+    while remaining:
+
+        current_set = sets[current]
+
+        if sort_by_len:
+            target_len = lengths[current]
+
+            min_diff = min(
+                abs(lengths[i] - target_len)
+                for i in remaining
+            )
+
+            candidates = [
+                i for i in remaining
+                if abs(lengths[i] - target_len) == min_diff
+            ]
+
+            if reverse:
+                candidates.sort(key=lambda i: -lengths[i])
+        else:
+            candidates = remaining
+
+        current = max(
+            candidates,
+            key=lambda i: (
+                similarity(current_set, sets[i]),
+                -i
+            )
+        )
+
+        result.append(current)
+        remaining.remove(current)
+
+    return [list(sequences[i]) for i in result]
+
+###################################################################################
+
+def normalize_durations(score, timings_divider=1, release_tolerance=None):
+
+    if timings_divider <= 0:
+        raise ValueError("timings_divider must be a positive number")
+    if release_tolerance is None:
+        release_tolerance = timings_divider if timings_divider > 100 else 100
+    if release_tolerance < 0:
+        raise ValueError("release_tolerance must be >= 0 (0 disables pass 3)")
+    grid = timings_divider
+    tol = release_tolerance
+
+    if score and isinstance(score[0], int) and not isinstance(score[0], bool):
+        return [score[0]] + [
+            normalize_durations(track, timings_divider, release_tolerance)
+            if isinstance(track, list) else track
+            for track in score[1:]
+        ]
+
+    notes = []
+    for pos, ev in enumerate(score):
+        if isinstance(ev, list) and len(ev) >= 6 and ev[0] == 'note':
+            notes.append((pos, ev[1], ev[2]))
+    result = list(score)
+    if not notes:
+        return result
+
+    items = []
+    for pos, start, dur in notes:
+        if dur < 0:
+            dur = 0
+        items.append([pos, start, int(dur / grid + 0.5) * grid, 0])
+
+    chords = {}
+    for it in items:
+        chords.setdefault(it[1], []).append(it)
+    for group in chords.values():
+        if len(group) > 1:
+            ds = sorted(it[2] for it in group)
+            n = len(ds)
+            median = ds[n // 2] if n % 2 else (ds[n // 2 - 1] + ds[n // 2]) / 2.0
+            common = int(median / grid + 0.5) * grid
+            for it in group:
+                it[2] = common
+
+    for it in items:
+        it[3] = it[1] + it[2]
+    order = sorted(items, key=lambda it: (it[3], it[1], it[0]))
+
+    i, n = 0, len(order)
+    while i < n:
+        j = i + 1
+        while j < n and order[j][3] - order[j - 1][3] <= tol:
+            j += 1                           
+        release = order[i][3]
+        for it in order[i:j]:
+            if it[1] <= release and release - it[1] >= grid:
+                it[2] = release - it[1]
+        i = j
+
+    for pos, start, dur, end in items:
+        ev = list(score[pos])
+        ev[2] = dur
+        result[pos] = ev
+        
+    return result
+
+###################################################################################
+
+_PROMOTION_SCORE = 4
+
+_Note = namedtuple('_Note', ('idx', 'start', 'dur', 'pitch', 'vel', 'vbin'))
+
+
+def _bin_representative(velocities, v_bin, divider):
+    centre = v_bin * divider + (divider - 1) / 2.0
+    best, best_key = None, None
+    for v in sorted(set(velocities)):
+        key = (-velocities.count(v), abs(v - centre), v)
+        if best_key is None or key < best_key:
+            best, best_key = v, key
+    return best
+
+def _dominant_bin(cluster_notes, palette, prefer):
+    counts = {}
+    for n in cluster_notes:
+        counts[n.vbin] = counts.get(n.vbin, 0) + 1
+    mean_v = sum(n.vel for n in cluster_notes) / float(len(cluster_notes))
+
+    def sort_key(b):
+        return (-counts[b], abs(palette[b] - mean_v), b if prefer == 'low' else -b)
+
+    return min(sorted(counts), key=sort_key)
+
+def normalize_velocities(score, timings_divider=1, velocities_divider=4):
+
+    if not isinstance(timings_divider, int) or timings_divider < 1:
+        raise ValueError('timings_divider must be a positive integer')
+    if not isinstance(velocities_divider, int) or velocities_divider < 1:
+        raise ValueError('velocities_divider must be a positive integer')
+    if not isinstance(score, list):
+        return score
+
+    if (score and isinstance(score[0], int) and len(score) > 1
+            and isinstance(score[1], list)):
+        return [score[0]] + [normalize_velocities(track, timings_divider,
+                                                  velocities_divider)
+                             for track in score[1:]]
+
+    notes = []
+    for i, ev in enumerate(score):
+        if (isinstance(ev, list) and len(ev) >= 6 and ev[0] == 'note'
+                and isinstance(ev[1], (int, float))
+                and isinstance(ev[4], (int, float))
+                and isinstance(ev[5], int)):
+            vel = ev[5]
+            if 1 <= vel <= 127:            # velocity 0 = silent: untouched
+                dur = ev[2] if isinstance(ev[2], (int, float)) else 0
+                notes.append(_Note(i, ev[1], dur, ev[4], vel,
+                                   vel // velocities_divider))
+    if not notes:
+        return [list(ev) if isinstance(ev, list) else ev for ev in score]
+
+    per_bin = {}
+    for n in notes:
+        per_bin.setdefault(n.vbin, []).append(n.vel)
+    palette = {vb: _bin_representative(vels, vb, velocities_divider)
+               for vb, vels in per_bin.items()}
+
+    chords = {}
+    for n in notes:
+        chords.setdefault(int(n.start // timings_divider), []).append(n)
+
+    new_vel = {}
+    melody_anchor = None
+
+    for tb in sorted(chords):
+        ch = sorted(chords[tb], key=lambda n: (n.start, n.pitch, n.idx))
+        vcount = {}
+        for n in ch:
+            vcount[n.vbin] = vcount.get(n.vbin, 0) + 1
+        distinct = sorted(vcount)
+
+        bimodal, low, high = False, None, None
+        if len(distinct) >= 2:
+            split = max(range(len(distinct) - 1),
+                        key=lambda j: (distinct[j + 1] - distinct[j], j))
+            cut = distinct[split]
+            low = [n for n in ch if n.vbin <= cut]
+            high = [n for n in ch if n.vbin > cut]
+            bimodal = (min(n.vel for n in high) - max(n.vel for n in low)
+                       >= velocities_divider)
+
+        if not bimodal:
+            val = palette[_dominant_bin(ch, palette, 'low')]
+            for n in ch:
+                new_vel[n.idx] = val
+            melody_anchor = max(n.pitch for n in ch)
+            continue
+
+        Q = palette[_dominant_bin(low, palette, 'low')]
+        L = palette[_dominant_bin(high, palette, 'high')]
+
+        if len(ch) == 2:
+            q_bin, l_bin = Q // velocities_divider, L // velocities_divider
+            for n in ch:
+                dQ, dL = abs(n.vel - Q), abs(n.vel - L)
+                if dQ < dL:
+                    v = Q
+                elif dL < dQ:
+                    v = L
+                else:
+                    v = L if abs(n.vbin - l_bin) < abs(n.vbin - q_bin) else Q
+                new_vel[n.idx] = v
+            melody_anchor = max(n.pitch for n in ch)
+            continue
+
+        max_dur = max(n.dur for n in ch)
+        loud_ids = {n.idx for n in high}
+        for n in low:
+            higher = sum(1 for m in ch if m.pitch > n.pitch)
+            pitch_s = 2 if higher == 0 else (1 if higher == 1 else 0)
+            line_s = 0
+            if melody_anchor is not None:
+                d = abs(n.pitch - melody_anchor)
+                line_s = 2 if d <= 2 else (1 if d <= 4 else 0)
+            dur_s = 1 if n.dur == max_dur else 0
+            if pitch_s + line_s + dur_s >= _PROMOTION_SCORE:
+                loud_ids.add(n.idx)
+        for n in ch:
+            new_vel[n.idx] = L if n.idx in loud_ids else Q
+        melody_anchor = max(n.pitch for n in ch if n.idx in loud_ids)
+
+    out = []
+    for i, ev in enumerate(score):
+        v = new_vel.get(i)
+        if v is None or not isinstance(ev, list):
+            out.append(list(ev) if isinstance(ev, list) else ev)
+        else:
+            ev2 = list(ev)
+            ev2[5] = v
+            out.append(ev2)
+
+    return out
+
+###################################################################################
+
+def normalzie_midi(midi_file_path,
+                   timings_divider=1,
+                   max_allowed_dur=4000,
+                   min_notes_gap=0,
+                   velocities_divider=4,
+                   output_signature='MIDI Normalizer',
+                   output_file_name='MIDI-Normalizer-Composition',
+                   track_name='Project Los Angeles',
+                   return_score=False
+                  ):
+    
+    raw_score = midi2single_track_ms_score(
+        midi_file_path, do_not_check_MIDI_signature=True
+    )
+    
+    escore = advanced_score_processor(
+        raw_score, return_enhanced_score_notes=True
+    )[0]
+
+    escore = normalize_durations(escore,
+                                 timings_divider=timings_divider*2
+                                )
+
+    escore = normalize_velocities(escore,
+                                  timings_divider=timings_divider*2,
+                                  velocities_divider=velocities_divider       
+                                 )
+
+    escore_notes = augment_enhanced_score_notes(escore,
+                                                       timings_divider=timings_divider,
+                                                       sort_drums_last=True
+                                                      )
+
+    escore_notes = remove_duplicate_pitches_from_escore_notes(escore_notes)
+    
+    escore_notes = fix_escore_notes_durations(escore_notes,
+                                                     max_allowed_dur=max_allowed_dur,
+                                                     min_notes_gap=min_notes_gap
+                                                    )
+       
+    cscore = chordify_score([1000, escore_notes])
+
+    fixed_score = []
+
+    for c in cscore:
+        c.sort(key=lambda x: -x[4])
+
+        tones_chord = sorted(set([p[4] % 12 for p in c if p[3] != 9]))
+
+        if tones_chord:
+            if tones_chord not in ALL_CHORDS_SORTED:
+                tones_chord = check_and_fix_tones_chord(tones_chord, use_full_chords=False)
+
+            for e in c:
+                if e[3] != 9:
+                    if e[4] % 12 in tones_chord:
+                        fixed_score.append(e)
+
+                else:
+                    fixed_score.append(e)
+
+        else:
+            fixed_score.extend(c)
+
+    song_f = remove_duplicate_pitches_from_escore_notes(fixed_score)
+    
+    output_score = fix_escore_notes_durations(song_f,
+                                                     max_allowed_dur=max_allowed_dur,
+                                                     min_notes_gap=min_notes_gap
+                                                    )
+    
+    output_score, patches, overflow_patches = patch_enhanced_score_notes(output_score)
+
+    if return_score:
+        return output_score 
+    
+    midi_stats = Tegridy_ms_SONG_to_MIDI_Converter(
+        output_score,
+        output_signature=output_signature,
+        output_file_name=output_file_name,
+        track_name=track_name,
+        list_of_MIDI_patches=patches,
+        timings_multiplier=timings_divider,
+        verbose=False
+    )
+
+    return midi_stats
 
 ###################################################################################
 
